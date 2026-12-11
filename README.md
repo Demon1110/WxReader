@@ -23,6 +23,7 @@
 | [rfd](https://github.com/PolyMeilex/rfd) | 原生文件保存对话框 |
 | [serde / serde_json](https://serde.rs) | 配置序列化 |
 | [reqwest](https://github.com/seanmonstar/reqwest) | 读完通知 GET 请求 |
+| [include_dir](https://crates.io/crates/include_dir) | 编译期将 `resources` 打包进可执行文件 |
 
 ## 快捷键
 
@@ -53,6 +54,8 @@ cargo run
 cargo build --release
 ```
 
+`resources` 目录在编译期通过 `include_dir` 内嵌进二进制，**发布产物仅需单个 `wxreader.exe`**，无需附带外部资源目录；拷贝到任意位置均可独立运行。
+
 Windows 为主目标平台，代码结构预留跨平台能力；非 Windows 下提示音等平台专属能力留有预留。
 
 ## 配置文件
@@ -76,7 +79,7 @@ src/
 ├── reader.rs    # 内容 WebView 封装、注入垫片与脚本
 ├── tray.rs      # 系统托盘与右键菜单
 ├── notify.rs    # 通知 GET 请求与提示音
-├── assets.rs    # 本地资源定位与读取
+├── assets.rs    # 编译期内嵌资源的读取（图标/HTML/图片/脚本）
 └── i18n.rs     # 中文文案包
 resources/       # 图标、HTML、收款码、注入脚本等静态资源
 ```
@@ -86,6 +89,7 @@ resources/       # 图标、HTML、收款码、注入脚本等静态资源
 - **双 WebView 叠加**：外壳 WebView 透明覆盖整窗，承载工具栏、状态栏与对话框面板；内容 WebView 位于工具栏与状态栏之间，加载微信读书。
 - **IPC**：前端通过 `window.ipc.postMessage(JSON)` 上报，Rust 解析为消息枚举后经事件代理回主线程分发；后台定时器线程通过代理发送节拍事件。
 - **注入脚本**：初始化脚本由桥接垫片 + 原 `resources/js/inject.js` 组成，垫片把 `updateState / sendAction / savedNotes` 与快捷键上报转发到 Rust IPC。
+- **资源内嵌**：图标、SVG、HTML、收款码图片等全部在编译期打包进 exe，运行时不访问外部 `resources` 目录。
 
 ## 说明
 
