@@ -55,3 +55,16 @@ pub fn data_url(rel: &str, mime: &str) -> String {
 pub fn inject_script() -> String {
     read_text("js/inject.js")
 }
+
+/// 解码应用图标 `app.ico` 为 32bpp RGBA 及其宽高。
+///
+/// 用于窗口标题栏图标与系统托盘图标；解码失败时返回 `None`，由调用方回退。
+pub fn app_icon_rgba() -> Option<(Vec<u8>, u32, u32)> {
+    let bytes = read_bytes("icon/app.ico");
+    if bytes.is_empty() {
+        return None;
+    }
+    let img = image::load_from_memory(&bytes).ok()?.into_rgba8();
+    let (w, h) = img.dimensions();
+    Some((img.into_raw(), w, h))
+}

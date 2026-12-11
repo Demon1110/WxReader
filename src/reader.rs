@@ -26,6 +26,11 @@ fn bridge_shim() -> String {
   window.savedNotes = function (filename, content) {
     send({ cmd: "note", filename: String(filename), content: String(content) });
   };
+  // 上报窗口级快捷键（F1-F12、=、-、Alt+Q 等），由 Rust 侧映射为动作。
+  document.addEventListener("keydown", function (e) {
+    var key = e.keyCode || e.which || 0;
+    send({ cmd: "shortcut", key: key });
+  });
 })();
 "#
     .to_string()
@@ -50,7 +55,10 @@ pub struct ReaderView {
 
 impl ReaderView {
     pub fn new(webview: WebView) -> Self {
-        Self { webview, ready: false }
+        Self {
+            webview,
+            ready: false,
+        }
     }
 
     pub fn set_ready(&mut self, ready: bool) {

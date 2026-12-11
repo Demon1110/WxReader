@@ -8,7 +8,8 @@ use tao::event_loop::{EventLoopBuilder, EventLoopProxy};
 use tao::window::{Fullscreen, Window, WindowBuilder};
 use wry::{PageLoadEvent, Rect, WebView, WebViewBuilder};
 
-use crate::bridge::{self, ActionKind, IpcMessage, reader_action};
+use crate::assets;
+use crate::bridge::{self, reader_action, ActionKind, IpcMessage};
 use crate::config::Preferences;
 use crate::i18n::text;
 use crate::notify;
@@ -25,7 +26,7 @@ const READING_TICK_MS: u64 = 85;
 const TIMING_TICK_MS: u64 = 100;
 
 /// 应用自定义事件。
-enum AppEvent {
+pub enum AppEvent {
     /// WebView 发来的原始 IPC 消息。
     Ipc(String),
     /// 页面加载事件。
@@ -36,6 +37,10 @@ enum AppEvent {
     TimingTick,
     /// 读完通知接口测试结果。
     TestApiResult(bool),
+    /// 托盘点击：激活并聚焦主窗口。
+    TrayActivate,
+    /// 托盘右键菜单动作（菜单项标识）。
+    TrayMenuAction(String),
 }
 
 /// 应用状态与句柄集合。
@@ -46,6 +51,8 @@ struct App {
     shell: WebView,
     reader: ReaderView,
     status_text: String,
+    /// 托盘图标句柄；持有以避免被 drop 后图标移除。
+    _tray: Option<tray_icon::TrayIcon>,
 }
 
 /// 程序入口。
@@ -62,27 +69,19 @@ pub fn run() {
         prefs.win_rect[3].max(480),
     );
 
+    let window_icon = assets::app_icon_rgba()
+        .and_then(|(rgba, w, h)| tao::window::Icon::from_rgba(rgba, w, h).ok());
+
     let window = WindowBuilder::new()
         .with_title(text().app_name)
         .with_inner_size(tao::dpi::LogicalSize::new(w as f64, h as f64))
         .with_min_inner_size(tao::dpi::LogicalSize::new(640.0, 480.0))
         .with_position(tao::dpi::LogicalPosition::new(x as f64, y as f64))
+        .with_window_icon(window_icon)
         .build(&event_loop)
         .expect("创建主窗口失败");
 
-    // 外壳 WebView：工具栏 + 状态栏，透明覆盖在内容页之上。
-    let shell_html = shell::build_html(&prefs);
-    let shell_proxy = proxy.clone();
-    let shell = WebViewBuilder::new()
-        .with_transparent(true)
-        .with_html(shell_html)
-        .with_ipc_handler(move |req: wry::http::Request<String>| {
-            let _ = shell_proxy.send_event(AppEvent::Ipc(req.body().clone()));
-        })
-        .build_as_child(&window)
-        .expect("创建外壳 WebView 失败");
-
-    // 内容 WebView：微信读书页面。
+    // 内容 WebView：微信读书页面（先创建，位于下层）。
     let start_url = if prefs.latest_url.starts_with("chrome-error://") {
         crate::reader::HOME_PAGE.to_string()
     } else {
@@ -102,6 +101,20 @@ pub fn run() {
         .build_as_child(&window)
         .expect("创建内容 WebView 失败");
 
+    // 外壳 WebView：工具栏 + 状态栏，透明覆盖在内容页之上（后创建，位于上层）。
+    let shell_html = shell::build_html(&prefs);
+    let shell_proxy = proxy.clone();
+    let shell = WebViewBuilder::new()
+        .with_transparent(true)
+        .with_html(shell_html)
+        .with_ipc_handler(move |req: wry::http::Request<String>| {
+            let _ = shell_proxy.send_event(AppEvent::Ipc(req.body().clone()));
+        })
+        .build_as_child(&window)
+        .expect("创建外壳 WebView 失败");
+
+    let tray = crate::tray::build(proxy.clone());
+
     let mut app = App {
         proxy: proxy.clone(),
         prefs,
@@ -109,6 +122,7 @@ pub fn run() {
         shell,
         reader: ReaderView::new(reader_webview),
         status_text: String::new(),
+        _tray: tray,
     };
 
     app.relayout();
@@ -151,8 +165,16 @@ impl App {
             Event::UserEvent(AppEvent::ReadingTick) => self.on_reading_tick(),
             Event::UserEvent(AppEvent::TimingTick) => self.on_timing_tick(),
             Event::UserEvent(AppEvent::TestApiResult(ok)) => {
-                let _ = self.shell.evaluate_script(&format!("App.setTestResult({ok});"));
+                let _ = self
+                    .shell
+                    .evaluate_script(&format!("App.setTestResult({ok});"));
             }
+            Event::UserEvent(AppEvent::TrayActivate) => self.activate_window(),
+            Event::UserEvent(AppEvent::TrayMenuAction(id)) => match id.as_str() {
+                crate::tray::MENU_HELP => self.dispatch(ActionKind::Help),
+                crate::tray::MENU_QUIT => self.quit(),
+                _ => {}
+            },
             Event::WindowEvent {
                 event: WindowEvent::Resized(_),
                 ..
@@ -184,14 +206,22 @@ impl App {
                 reader_action::READING_FINISHED => self.on_reading_finished(),
                 _ => {}
             },
-            IpcMessage::Options { speed, step, notice_url } => {
+            IpcMessage::Options {
+                speed,
+                step,
+                notice_url,
+            } => {
                 self.prefs.speed = Preferences::clamp_speed(speed);
                 self.prefs.step = Preferences::clamp_step(step);
                 self.prefs.notice_url = notice_url;
                 let _ = self.prefs.save();
                 self.refresh_shell();
             }
-            IpcMessage::Timing { every_day, start, stop } => {
+            IpcMessage::Timing {
+                every_day,
+                start,
+                stop,
+            } => {
                 self.prefs.timing_every_day = every_day;
                 self.prefs.timing_start = start;
                 self.prefs.timing_stop = stop;
@@ -316,9 +346,9 @@ impl App {
         let now = today_msecs();
         let start = self.prefs.timing_start;
         let stop = self.prefs.timing_stop;
-        if now == start && !self.prefs.scrollable {
-            self.toggle_auto();
-        } else if now == stop && self.prefs.scrollable {
+        let should_toggle =
+            (now == start && !self.prefs.scrollable) || (now == stop && self.prefs.scrollable);
+        if should_toggle {
             self.toggle_auto();
         }
     }
@@ -328,8 +358,18 @@ impl App {
         if self.window.fullscreen().is_some() {
             self.window.set_fullscreen(None);
         } else {
-            self.window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+            self.window
+                .set_fullscreen(Some(Fullscreen::Borderless(None)));
         }
+    }
+
+    /// 托盘点击：从最小化/隐藏状态恢复并聚焦主窗口。
+    fn activate_window(&mut self) {
+        if self.window.is_minimized() {
+            self.window.set_minimized(false);
+        }
+        self.window.set_visible(true);
+        self.window.set_focus();
     }
 
     /// 打开外壳模态对话框。
@@ -362,7 +402,10 @@ impl App {
             size: tao::dpi::Size::Logical(tao::dpi::LogicalSize::new(width, height)),
         });
         let _ = self.reader.webview().set_bounds(Rect {
-            position: tao::dpi::Position::Logical(tao::dpi::LogicalPosition::new(0.0, TOOLBAR_HEIGHT)),
+            position: tao::dpi::Position::Logical(tao::dpi::LogicalPosition::new(
+                0.0,
+                TOOLBAR_HEIGHT,
+            )),
             size: tao::dpi::Size::Logical(tao::dpi::LogicalSize::new(
                 width,
                 (height - TOOLBAR_HEIGHT - STATUSBAR_HEIGHT).max(0.0),
@@ -382,9 +425,7 @@ impl App {
             "auto": self.prefs.scrollable,
             "pinned": self.prefs.pinned,
         });
-        let _ = self
-            .shell
-            .evaluate_script(&format!("App.update({state});"));
+        let _ = self.shell.evaluate_script(&format!("App.update({state});"));
     }
 
     /// 保存窗口尺寸并退出。
@@ -392,12 +433,7 @@ impl App {
         let rect = self.window.outer_position().ok();
         let size = self.window.inner_size();
         if let Some(pos) = rect {
-            self.prefs.win_rect = [
-                pos.x,
-                pos.y,
-                size.width as i32,
-                size.height as i32,
-            ];
+            self.prefs.win_rect = [pos.x, pos.y, size.width as i32, size.height as i32];
         }
         self.prefs.latest_url = self.reader.url();
         let _ = self.prefs.save();

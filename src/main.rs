@@ -8,6 +8,7 @@ mod i18n;
 mod notify;
 mod reader;
 mod shell;
+mod tray;
 
 fn main() {
     app::run()

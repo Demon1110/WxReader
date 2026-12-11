@@ -19,21 +19,111 @@ struct ToolButton {
 fn buttons() -> Vec<ToolButton> {
     let t = text();
     vec![
-        ToolButton { action: "help", icon: "help", label: t.toolbar_help, tooltip: t.tooltip_help, checkable: false },
-        ToolButton { action: "about", icon: "brand-github", label: t.toolbar_about, tooltip: t.tooltip_about, checkable: false },
-        ToolButton { action: "sponsor", icon: "coffee", label: t.toolbar_sponsor, tooltip: t.tooltip_sponsor, checkable: false },
-        ToolButton { action: "home", icon: "home-heart", label: t.toolbar_back_home, tooltip: t.tooltip_back_home, checkable: false },
-        ToolButton { action: "refresh", icon: "refresh", label: t.toolbar_refresh, tooltip: t.tooltip_refresh, checkable: false },
-        ToolButton { action: "pinned", icon: "pinned-off", label: t.toolbar_pinned, tooltip: t.tooltip_pinned, checkable: false },
-        ToolButton { action: "export", icon: "markdown", label: t.toolbar_export, tooltip: t.tooltip_export, checkable: false },
-        ToolButton { action: "theme", icon: "sun", label: t.toolbar_theme, tooltip: t.tooltip_theme, checkable: false },
-        ToolButton { action: "auto", icon: "arrow-autofit-down", label: t.toolbar_auto, tooltip: t.tooltip_auto, checkable: true },
-        ToolButton { action: "fullscreen", icon: "arrows-maximize", label: t.toolbar_fullscreen, tooltip: t.tooltip_fullscreen, checkable: false },
-        ToolButton { action: "options", icon: "settings", label: t.toolbar_profile, tooltip: t.tooltip_profile, checkable: false },
-        ToolButton { action: "speed_down", icon: "chevrons-left", label: t.toolbar_speed_dw, tooltip: t.tooltip_speed_dw, checkable: false },
-        ToolButton { action: "speed_up", icon: "chevrons-right", label: t.toolbar_speed_up, tooltip: t.tooltip_speed_up, checkable: false },
-        ToolButton { action: "timing", icon: "timing", label: t.toolbar_timing, tooltip: t.tooltip_timing, checkable: false },
-        ToolButton { action: "quit", icon: "logout", label: t.toolbar_quit, tooltip: t.tooltip_quit, checkable: false },
+        ToolButton {
+            action: "help",
+            icon: "help",
+            label: t.toolbar_help,
+            tooltip: t.tooltip_help,
+            checkable: false,
+        },
+        ToolButton {
+            action: "about",
+            icon: "brand-github",
+            label: t.toolbar_about,
+            tooltip: t.tooltip_about,
+            checkable: false,
+        },
+        ToolButton {
+            action: "sponsor",
+            icon: "coffee",
+            label: t.toolbar_sponsor,
+            tooltip: t.tooltip_sponsor,
+            checkable: false,
+        },
+        ToolButton {
+            action: "home",
+            icon: "home-heart",
+            label: t.toolbar_back_home,
+            tooltip: t.tooltip_back_home,
+            checkable: false,
+        },
+        ToolButton {
+            action: "refresh",
+            icon: "refresh",
+            label: t.toolbar_refresh,
+            tooltip: t.tooltip_refresh,
+            checkable: false,
+        },
+        ToolButton {
+            action: "pinned",
+            icon: "pinned-off",
+            label: t.toolbar_pinned,
+            tooltip: t.tooltip_pinned,
+            checkable: false,
+        },
+        ToolButton {
+            action: "export",
+            icon: "markdown",
+            label: t.toolbar_export,
+            tooltip: t.tooltip_export,
+            checkable: false,
+        },
+        ToolButton {
+            action: "theme",
+            icon: "sun",
+            label: t.toolbar_theme,
+            tooltip: t.tooltip_theme,
+            checkable: false,
+        },
+        ToolButton {
+            action: "auto",
+            icon: "arrow-autofit-down",
+            label: t.toolbar_auto,
+            tooltip: t.tooltip_auto,
+            checkable: true,
+        },
+        ToolButton {
+            action: "fullscreen",
+            icon: "arrows-maximize",
+            label: t.toolbar_fullscreen,
+            tooltip: t.tooltip_fullscreen,
+            checkable: false,
+        },
+        ToolButton {
+            action: "options",
+            icon: "settings",
+            label: t.toolbar_profile,
+            tooltip: t.tooltip_profile,
+            checkable: false,
+        },
+        ToolButton {
+            action: "speed_down",
+            icon: "chevrons-left",
+            label: t.toolbar_speed_dw,
+            tooltip: t.tooltip_speed_dw,
+            checkable: false,
+        },
+        ToolButton {
+            action: "speed_up",
+            icon: "chevrons-right",
+            label: t.toolbar_speed_up,
+            tooltip: t.tooltip_speed_up,
+            checkable: false,
+        },
+        ToolButton {
+            action: "timing",
+            icon: "timing",
+            label: t.toolbar_timing,
+            tooltip: t.tooltip_timing,
+            checkable: false,
+        },
+        ToolButton {
+            action: "quit",
+            icon: "logout",
+            label: t.toolbar_quit,
+            tooltip: t.tooltip_quit,
+            checkable: false,
+        },
     ]
 }
 
@@ -54,6 +144,33 @@ fn render_button(btn: &ToolButton) -> String {
     )
 }
 
+/// 从完整 HTML 文档中提取 `<body>` 内部内容，并剥离 `<style>` 块。
+///
+/// 外壳面板是把文档片段嵌入同一页面，若保留 `<head>/<style>` 会被容错解析成可见文本；
+/// 表格等基础样式由外壳 CSS 提供。
+fn clean_html_doc(raw: &str) -> String {
+    let body_start = raw
+        .find("<body")
+        .and_then(|i| raw[i..].find('>').map(|j| i + j + 1));
+    let body_end = raw.rfind("</body>");
+    let inner = match (body_start, body_end) {
+        (Some(a), Some(b)) if b >= a => &raw[a..b],
+        _ => raw,
+    };
+
+    let mut out = String::new();
+    let mut rest = inner;
+    while let Some(si) = rest.find("<style") {
+        out.push_str(&rest[..si]);
+        match rest[si..].find("</style>") {
+            Some(ei) => rest = &rest[si + ei + 8..],
+            None => rest = "",
+        }
+    }
+    out.push_str(rest);
+    out.trim().to_string()
+}
+
 /// 生成外壳完整 HTML 页面。
 pub fn build_html(prefs: &Preferences) -> String {
     let t = text();
@@ -66,8 +183,8 @@ pub fn build_html(prefs: &Preferences) -> String {
     let speed_text = t.tips_speed.replace("{}", &prefs.speed.to_string());
     let wx_img = assets::data_url("img/wx_qrcode.jpg", "image/jpeg");
     let alipay_img = assets::data_url("img/alipay_qrcode.jpg", "image/jpeg");
-    let help_html = assets::read_text("html/help.html");
-    let about_html = assets::read_text("html/about.html");
+    let help_html = clean_html_doc(&assets::read_text("html/help.html"));
+    let about_html = clean_html_doc(&assets::read_text("html/about.html"));
 
     format!(
         r#"<!DOCTYPE html>
