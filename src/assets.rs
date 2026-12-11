@@ -1,42 +1,29 @@
 //! 本地资源定位与读取（图标、HTML、二维码图片、注入脚本）。
+//!
+//! 资源在编译期通过 [`include_dir`] 打包进可执行文件，运行时不再依赖外部
+//! `resources` 目录；发布产物仅需单个 exe。
 
 use base64::Engine;
-use std::path::PathBuf;
+use include_dir::{include_dir, Dir};
 
-/// 资源根目录。
-///
-/// 解析顺序：
-/// 1. 编译期 `CARGO_MANIFEST_DIR`（开发环境）；
-/// 2. 可执行文件同级 `resources` 目录（打包后）；
-/// 3. 当前工作目录下的 `resources`。
-pub fn resource_root() -> PathBuf {
-    if let Ok(dir) = std::env::var("CARGO_MANIFEST_DIR") {
-        let p = PathBuf::from(dir).join("resources");
-        if p.exists() {
-            return p;
-        }
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let p = dir.join("resources");
-            if p.exists() {
-                return p;
-            }
-        }
-    }
-    PathBuf::from("resources")
-}
+/// 编译期嵌入的 `resources` 目录。
+static RESOURCES: Dir = include_dir!("$CARGO_MANIFEST_DIR/resources");
 
-/// 按相对路径读取文本资源。
-pub fn read_text(rel: &str) -> String {
-    let path = resource_root().join(rel);
-    std::fs::read_to_string(path).unwrap_or_default()
-}
-
-/// 按相对路径读取二进制资源。
+/// 按相对路径读取二进制资源；缺失时返回空字节。
 pub fn read_bytes(rel: &str) -> Vec<u8> {
-    let path = resource_root().join(rel);
-    std::fs::read(path).unwrap_or_default()
+    RESOURCES
+        .get_file(rel)
+        .map(|f| f.contents().to_vec())
+        .unwrap_or_default()
+}
+
+/// 按相对路径读取文本资源；缺失或非 UTF-8 时返回空字符串。
+pub fn read_text(rel: &str) -> String {
+    RESOURCES
+        .get_file(rel)
+        .and_then(|f| f.contents_utf8())
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// 读取图标 SVG 原文。
