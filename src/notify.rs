@@ -30,7 +30,8 @@ pub fn http_get(url: &str) -> bool {
 pub fn beep() {
     #[cfg(target_os = "windows")]
     {
-        use windows::Win32::UI::WindowsAndMessaging::{MessageBeep, MB_OK};
+        use windows::Win32::System::Diagnostics::Debug::MessageBeep;
+        use windows::Win32::UI::WindowsAndMessaging::MB_OK;
         let _ = unsafe { MessageBeep(MB_OK) };
     }
     #[cfg(not(target_os = "windows"))]

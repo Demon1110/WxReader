@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use tao::event::{Event, WindowEvent};
-use tao::event_loop::{EventLoop, EventLoopProxy};
+use tao::event_loop::{EventLoopBuilder, EventLoopProxy};
 use tao::window::{Fullscreen, Window, WindowBuilder};
 use wry::{PageLoadEvent, Rect, WebView, WebViewBuilder};
 
@@ -12,7 +12,7 @@ use crate::bridge::{self, ActionKind, IpcMessage, reader_action};
 use crate::config::Preferences;
 use crate::i18n::text;
 use crate::notify;
-use crate::reader::ReaderView;
+use crate::reader::{self, ReaderView};
 use crate::shell;
 
 /// 工具栏高度（逻辑像素）。
@@ -49,8 +49,9 @@ struct App {
 }
 
 /// 程序入口。
-pub fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let event_loop: EventLoop<AppEvent> = EventLoop::with_user_event();
+pub fn run() {
+    let mut builder = EventLoopBuilder::<AppEvent>::with_user_event();
+    let event_loop = builder.build();
     let proxy = event_loop.create_proxy();
 
     let prefs = Preferences::load();
@@ -66,7 +67,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         .with_inner_size(tao::dpi::LogicalSize::new(w as f64, h as f64))
         .with_min_inner_size(tao::dpi::LogicalSize::new(640.0, 480.0))
         .with_position(tao::dpi::LogicalPosition::new(x as f64, y as f64))
-        .build(&event_loop)?;
+        .build(&event_loop)
+        .expect("创建主窗口失败");
 
     // 外壳 WebView：工具栏 + 状态栏，透明覆盖在内容页之上。
     let shell_html = shell::build_html(&prefs);
@@ -77,7 +79,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         .with_ipc_handler(move |req: wry::http::Request<String>| {
             let _ = shell_proxy.send_event(AppEvent::Ipc(req.body().clone()));
         })
-        .build_as_child(&window)?;
+        .build_as_child(&window)
+        .expect("创建外壳 WebView 失败");
 
     // 内容 WebView：微信读书页面。
     let start_url = if prefs.latest_url.starts_with("chrome-error://") {
@@ -89,14 +92,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let load_proxy = proxy.clone();
     let reader_webview = WebViewBuilder::new()
         .with_url(start_url)
-        .with_initialization_script(ReaderView::initialization_script())
+        .with_initialization_script(reader::initialization_script())
         .with_ipc_handler(move |req: wry::http::Request<String>| {
             let _ = reader_proxy.send_event(AppEvent::Ipc(req.body().clone()));
         })
         .with_on_page_load_handler(move |event, url| {
             let _ = load_proxy.send_event(AppEvent::PageLoad(event, url));
         })
-        .build_as_child(&window)?;
+        .build_as_child(&window)
+        .expect("创建内容 WebView 失败");
 
     let mut app = App {
         proxy: proxy.clone(),
@@ -123,11 +127,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let _ = timing_proxy.send_event(AppEvent::TimingTick);
     });
 
-    event_loop.run(move |event, _target| {
+    event_loop.run(move |event, _target, _control_flow| {
         app.handle(event);
-    })?;
-
-    Ok(())
+    });
 }
 
 impl App {
@@ -356,16 +358,15 @@ impl App {
         let height = size.height as f64 / scale;
 
         let _ = self.shell.set_bounds(Rect {
-            x: 0.0,
-            y: 0.0,
-            width,
-            height,
+            position: tao::dpi::Position::Logical(tao::dpi::LogicalPosition::new(0.0, 0.0)),
+            size: tao::dpi::Size::Logical(tao::dpi::LogicalSize::new(width, height)),
         });
         let _ = self.reader.webview().set_bounds(Rect {
-            x: 0.0,
-            y: TOOLBAR_HEIGHT,
-            width,
-            height: (height - TOOLBAR_HEIGHT - STATUSBAR_HEIGHT).max(0.0),
+            position: tao::dpi::Position::Logical(tao::dpi::LogicalPosition::new(0.0, TOOLBAR_HEIGHT)),
+            size: tao::dpi::Size::Logical(tao::dpi::LogicalSize::new(
+                width,
+                (height - TOOLBAR_HEIGHT - STATUSBAR_HEIGHT).max(0.0),
+            )),
         });
     }
 
@@ -412,8 +413,7 @@ fn today_msecs() -> i64 {
         use windows::Win32::Foundation::SYSTEMTIME;
         use windows::Win32::System::SystemInformation::GetLocalTime;
         unsafe {
-            let mut st = SYSTEMTIME::default();
-            GetLocalTime(&mut st);
+            let st: SYSTEMTIME = GetLocalTime();
             (st.wHour as i64 * 3600 + st.wMinute as i64 * 60 + st.wSecond as i64) * 1000
         }
     }

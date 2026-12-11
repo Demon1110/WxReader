@@ -265,7 +265,7 @@ pub fn build_html(prefs: &Preferences) -> String {
     currentKind = kind;
     var src = document.getElementById(kind + '-source').textContent;
     var cls = kind === 'help' ? 'help-body' : 'about-body';
-    dialog.innerHTML = '<div class="{cls}">' + src + '</div>' +
+    dialog.innerHTML = '<div class="' + cls + '">' + src + '</div>' +
       '<div class="dialog-actions"><button class="btn" id="src-close">关闭</button></div>';
     document.getElementById('src-close').onclick = closeMask;
   }}

@@ -9,6 +9,6 @@ mod notify;
 mod reader;
 mod shell;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() {
     app::run()
 }

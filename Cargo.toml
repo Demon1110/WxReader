@@ -18,7 +18,7 @@ base64 = "0.23"
 thiserror = "2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62", features = ["Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Diagnostics_Debug"] }
 
 [profile.release]
 opt-level = 3

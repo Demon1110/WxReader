@@ -83,7 +83,7 @@ impl ReaderView {
 
     /// 刷新页面。
     pub fn reload(&self) {
-        self.webview.reload();
+        let _ = self.webview.reload();
     }
 
     /// 执行滚动（原 `doScroll`）。

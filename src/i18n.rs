@@ -2,6 +2,7 @@
 //! 当前仅内置简体中文；结构上预留后续扩展多语言的空间。
 
 /// 界面文案集合。
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy)]
 pub struct Text {
     pub app_name: &'static str,
