@@ -1,7 +1,8 @@
-//! 外壳 WebView 页面：顶部工具栏、底部状态栏与模态对话框面板。
+//! 外壳页面：顶部工具栏条、底部状态栏条与按需弹出的模态弹窗。
 //!
-//! 外壳 WebView 透明覆盖在内容 WebView 之上，仅顶部/底部区域接收交互，
-//! 中间区域完全透出下方的微信读书页面。
+//! 外壳被拆成互不重叠的子 WebView：工具栏条与状态栏条分别只占自身矩形，
+//! 中间区域完全留给内容页 WebView 直接接收点击与滚动；弹窗单独按需创建、
+//! 关闭即销毁，平时不遮挡内容页。
 
 use crate::assets;
 use crate::config::Preferences;
@@ -145,9 +146,6 @@ fn render_button(btn: &ToolButton) -> String {
 }
 
 /// 从完整 HTML 文档中提取 `<body>` 内部内容，并剥离 `<style>` 块。
-///
-/// 外壳面板是把文档片段嵌入同一页面，若保留 `<head>/<style>` 会被容错解析成可见文本；
-/// 表格等基础样式由外壳 CSS 提供。
 fn clean_html_doc(raw: &str) -> String {
     let body_start = raw
         .find("<body")
@@ -171,37 +169,27 @@ fn clean_html_doc(raw: &str) -> String {
     out.trim().to_string()
 }
 
-/// 生成外壳完整 HTML 页面。
-pub fn build_html(prefs: &Preferences) -> String {
-    let t = text();
+/// 顶部工具栏条页面。
+pub fn build_toolbar_html() -> String {
     let buttons_html = buttons()
         .iter()
         .map(render_button)
         .collect::<Vec<_>>()
         .join("\n");
 
-    let speed_text = t.tips_speed.replace("{}", &prefs.speed.to_string());
-    let wx_img = assets::data_url("img/wx_qrcode.jpg", "image/jpeg");
-    let alipay_img = assets::data_url("img/alipay_qrcode.jpg", "image/jpeg");
-    let help_html = clean_html_doc(&assets::read_text("html/help.html"));
-    let about_html = clean_html_doc(&assets::read_text("html/about.html"));
-
     format!(
         r#"<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>{app_name}</title>
 <style>
   * {{ margin: 0; padding: 0; box-sizing: border-box; }}
   html, body {{ width: 100%; height: 100%; background: transparent; font-family: "微软雅黑", "Segoe UI", sans-serif; }}
-  body {{ display: flex; flex-direction: column; overflow: hidden; user-select: none; }}
-
-  /* 工具栏 */
+  body {{ display: flex; overflow: hidden; user-select: none; }}
   #toolbar {{
-    height: 54px; background: #ffffff; border-bottom: 1px solid #ececec;
-    display: flex; align-items: center; gap: 2px; padding: 0 6px; flex: none;
+    height: 100%; background: #ffffff; border-bottom: 1px solid #ececec;
+    display: flex; align-items: center; gap: 2px; padding: 0 6px;
   }}
   body.toolbar-hidden #toolbar {{ display: none; }}
   .tb-btn {{
@@ -214,26 +202,199 @@ pub fn build_html(prefs: &Preferences) -> String {
   .tb-icon {{ display: inline-flex; width: 20px; height: 20px; }}
   .tb-icon svg {{ width: 20px; height: 20px; }}
   .tb-label {{ font-size: 12px; line-height: 14px; margin-top: 2px; }}
+</style>
+</head>
+<body>
+  <div id="toolbar">
+{buttons_html}
+  </div>
+<script>
+(function () {{
+  function ipc(msg) {{ window.ipc.postMessage(JSON.stringify(msg)); }}
+  document.querySelectorAll('.tb-btn').forEach(function (btn) {{
+    btn.addEventListener('click', function () {{ ipc({{ cmd: 'action', action: btn.dataset.action }}); }});
+  }});
+  window.App = {{
+    update: function (state) {{
+      var autoBtn = document.querySelector('[data-action="auto"]');
+      if (autoBtn) autoBtn.classList.toggle('active', !!state.auto);
+      document.body.classList.toggle('toolbar-hidden', !state.pinned);
+    }}
+  }};
+}})();
+</script>
+</body>
+</html>"#,
+        app_name = text().app_name,
+        buttons_html = buttons_html,
+    )
+}
 
-  /* 中间透出区 */
-  #spacer {{ flex: 1; background: transparent; }}
-
-  /* 状态栏 */
+/// 底部状态栏条页面。
+pub fn build_statusbar_html(prefs: &Preferences) -> String {
+    let t = text();
+    let speed_text = t.tips_speed.replace("{}", &prefs.speed.to_string());
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>{app_name}</title>
+<style>
+  * {{ margin: 0; padding: 0; box-sizing: border-box; }}
+  html, body {{ width: 100%; height: 100%; background: transparent; font-family: "微软雅黑", "Segoe UI", sans-serif; }}
   #statusbar {{
-    height: 28px; background: #f0f0f0; border-top: 1px solid #e4e4e4;
-    display: flex; align-items: center; gap: 8px; padding: 0 8px; flex: none;
+    height: 100%; background: #f0f0f0; border-top: 1px solid #e4e4e4;
+    display: flex; align-items: center; gap: 8px; padding: 0 8px;
     font-size: 12px; color: #444;
   }}
   #status {{ flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }}
   #url {{ flex: 6; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #666; }}
   #speed {{ flex: 1; text-align: right; white-space: nowrap; }}
-
-  /* 模态对话框 */
-  #mask {{
-    position: fixed; inset: 0; background: rgba(0,0,0,.28); display: none;
-    align-items: center; justify-content: center; z-index: 100;
+</style>
+</head>
+<body>
+  <div id="statusbar">
+    <span id="status"></span>
+    <span id="url"></span>
+    <span id="speed">{speed_text}</span>
+  </div>
+<script>
+window.App = {{
+  update: function (state) {{
+    document.getElementById('status').textContent = state.status || '';
+    document.getElementById('url').textContent = state.url || '';
+    document.getElementById('speed').textContent = state.speed_text || '';
   }}
-  #mask.show {{ display: flex; }}
+}};
+</script>
+</body>
+</html>"#,
+        app_name = t.app_name,
+        speed_text = speed_text,
+    )
+}
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+}
+
+/// 毫秒数转 `HH:MM:SS`。
+fn to_time(ms: i64) -> String {
+    let total = ms.max(0) / 1000;
+    let h = total / 3600;
+    let m = (total % 3600) / 60;
+    let s = total % 60;
+    format!("{:02}:{:02}:{:02}", h, m, s)
+}
+
+/// 生成弹窗面板主体 HTML（不含外层遮罩容器）。
+fn dialog_body(kind: &str, payload: &serde_json::Value) -> String {
+    let t = text();
+    match kind {
+        "options" => format!(
+            r#"<h3>{options_title}</h3>
+<div class="row"><label>{opt_speed}</label>
+  <input type="number" id="opt-speed" min="1" max="100" value="{speed}" title="{opt_speed_tip}"></div>
+<div class="row"><label>{opt_step}</label>
+  <input type="number" id="opt-step" min="1" max="10" value="{step}" title="{opt_step_tip}"></div>
+<div class="row"><label>{opt_notice}</label>
+  <input type="text" id="opt-url" placeholder="{opt_placeholder}" value="{notice_url}">
+  <button class="btn" id="opt-test">{opt_test}</button></div>
+<div id="dialog-tip"></div>
+<div class="dialog-actions"><button class="btn" id="opt-close" data-close>关闭</button>
+<button class="btn" id="opt-save">保存</button></div>"#,
+            options_title = t.toolbar_profile,
+            opt_speed = t.options_speed,
+            opt_speed_tip = t.options_tooltip_speed,
+            opt_step = t.options_step,
+            opt_step_tip = t.options_tooltip_step,
+            opt_notice = t.options_finished_notice,
+            opt_placeholder = t.options_finished_placeholder,
+            opt_test = t.options_api_test,
+            speed = payload.get("speed").and_then(|v| v.as_i64()).unwrap_or(1),
+            step = payload.get("step").and_then(|v| v.as_i64()).unwrap_or(1),
+            notice_url = esc(payload
+                .get("notice_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")),
+        ),
+        "timing" => format!(
+            r#"<h3>{timing_title}</h3>
+<div class="row"><label>{timing_start}</label>
+  <input type="time" id="tm-start" step="1" value="{start}"></div>
+<div class="row"><label>{timing_stop}</label>
+  <input type="time" id="tm-stop" step="1" value="{stop}"></div>
+<div class="row"><label></label>
+  <label style="min-width:auto"><input type="checkbox" id="tm-every" {checked}> {timing_every}</label></div>
+<div class="dialog-actions"><button class="btn" id="tm-close" data-close>关闭</button>
+<button class="btn" id="tm-save">保存</button></div>"#,
+            timing_title = t.toolbar_timing,
+            timing_start = t.timing_start,
+            timing_stop = t.timing_stop,
+            timing_every = t.timing_every_day,
+            start = to_time(payload.get("start").and_then(|v| v.as_i64()).unwrap_or(0)),
+            stop = to_time(payload.get("stop").and_then(|v| v.as_i64()).unwrap_or(0)),
+            checked = if payload
+                .get("every_day")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
+                "checked"
+            } else {
+                ""
+            },
+        ),
+        "sponsor" => {
+            let wx = assets::data_url("img/wx_qrcode.jpg", "image/jpeg");
+            let alipay = assets::data_url("img/alipay_qrcode.jpg", "image/jpeg");
+            format!(
+                r#"<div class="sponsor-tip">{sponsor_tip}</div>
+<div class="sponsor-imgs"><img src="{wx}" alt="微信收款码"><img src="{alipay}" alt="支付宝收款码"></div>
+<div class="dialog-actions"><button class="btn" id="sp-close" data-close>关闭</button></div>"#,
+                sponsor_tip = t.notice_sponsor,
+                wx = wx,
+                alipay = alipay,
+            )
+        }
+        "help" => {
+            let body = clean_html_doc(&assets::read_text("html/help.html"));
+            format!(
+                r#"<div class="help-body">{body}</div>
+<div class="dialog-actions"><button class="btn" id="src-close" data-close>关闭</button></div>"#,
+                body = body
+            )
+        }
+        "about" => {
+            let body = clean_html_doc(&assets::read_text("html/about.html"));
+            format!(
+                r#"<div class="about-body">{body}</div>
+<div class="dialog-actions"><button class="btn" id="src-close" data-close>关闭</button></div>"#,
+                body = body
+            )
+        }
+        _ => String::new(),
+    }
+}
+
+/// 模态弹窗页面（全屏遮罩 + 居中卡片），按需创建、关闭即销毁。
+pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
+    let body = dialog_body(kind, payload);
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>{app_name}</title>
+<style>
+  * {{ margin: 0; padding: 0; box-sizing: border-box; }}
+  html, body {{ width: 100%; height: 100%; font-family: "微软雅黑", "Segoe UI", sans-serif; }}
+  #mask {{
+    position: fixed; inset: 0; background: rgba(0,0,0,.28);
+    display: flex; align-items: center; justify-content: center;
+  }}
   #dialog {{
     background: #fff; border-radius: 10px; box-shadow: 0 10px 32px rgba(0,0,0,.24);
     min-width: 420px; max-width: 720px; max-height: 80vh; overflow: auto; padding: 18px 20px;
@@ -265,147 +426,43 @@ pub fn build_html(prefs: &Preferences) -> String {
 </style>
 </head>
 <body>
-  <div id="toolbar">
-{buttons_html}
-  </div>
-  <div id="spacer"></div>
-  <div id="statusbar">
-    <span id="status"></span>
-    <span id="url"></span>
-    <span id="speed">{speed_text}</span>
-  </div>
-
   <div id="mask">
-    <div id="dialog"></div>
+    <div id="dialog">
+{body}
+    </div>
   </div>
-
-  <div id="help-source" style="display:none">{help_html}</div>
-  <div id="about-source" style="display:none">{about_html}</div>
-  <div id="wx-img" style="display:none">{wx_img}</div>
-  <div id="alipay-img" style="display:none">{alipay_img}</div>
-
 <script>
 (function () {{
-  var currentKind = null;
+  function ipc(msg) {{ window.ipc.postMessage(JSON.stringify(msg)); }}
+  function close() {{ ipc({{ cmd: 'close_dialog' }}); }}
+
   var dialog = document.getElementById('dialog');
-  var mask = document.getElementById('mask');
+  dialog.querySelectorAll('[data-close]').forEach(function (b) {{ b.onclick = close; }});
 
-  function ipc(msg) {{
-    window.ipc.postMessage(JSON.stringify(msg));
-  }}
-
-  function esc(s) {{
-    return String(s == null ? '' : s);
-  }}
-
-  function openMask() {{ mask.classList.add('show'); }}
-  function closeMask() {{ mask.classList.remove('show'); currentKind = null; dialog.innerHTML = ''; }}
-
-  function renderOptions(p) {{
-    currentKind = 'options';
-    dialog.innerHTML =
-      '<h3>{options_title}</h3>' +
-      '<div class="row"><label>{opt_speed}</label>' +
-        '<input type="number" id="opt-speed" min="1" max="100" value="' + esc(p.speed) + '" title="{opt_speed_tip}"></div>' +
-      '<div class="row"><label>{opt_step}</label>' +
-        '<input type="number" id="opt-step" min="1" max="10" value="' + esc(p.step) + '" title="{opt_step_tip}"></div>' +
-      '<div class="row"><label>{opt_notice}</label>' +
-        '<input type="text" id="opt-url" placeholder="{opt_placeholder}" value="' + esc(p.notice_url) + '">' +
-        '<button class="btn" id="opt-test">{opt_test}</button></div>' +
-      '<div id="dialog-tip"></div>' +
-      '<div class="dialog-actions"><button class="btn" id="opt-close">关闭</button>' +
-      '<button class="btn" id="opt-save">保存</button></div>';
-
-    document.getElementById('opt-test').onclick = function () {{
-      ipc({{ cmd: 'test_api', url: document.getElementById('opt-url').value }});
-    }};
-    document.getElementById('opt-close').onclick = closeMask;
-    document.getElementById('opt-save').onclick = function () {{
-      var speed = parseInt(document.getElementById('opt-speed').value, 10) || 1;
-      var step = parseInt(document.getElementById('opt-step').value, 10) || 1;
-      ipc({{ cmd: 'options', speed: speed, step: step, notice_url: document.getElementById('opt-url').value }});
-      closeMask();
-    }};
-  }}
-
-  function toTime(ms) {{
-    var total = Math.max(0, Math.floor(ms / 1000));
-    var h = Math.floor(total / 3600);
-    var m = Math.floor((total % 3600) / 60);
-    var s = total % 60;
-    function pad(n) {{ return (n < 10 ? '0' : '') + n; }}
-    return pad(h) + ':' + pad(m) + ':' + pad(s);
-  }}
-
-  function renderTiming(p) {{
-    currentKind = 'timing';
-    dialog.innerHTML =
-      '<h3>{timing_title}</h3>' +
-      '<div class="row"><label>{timing_start}</label>' +
-        '<input type="time" id="tm-start" step="1" value="' + esc(toTime(p.start)) + '"></div>' +
-      '<div class="row"><label>{timing_stop}</label>' +
-        '<input type="time" id="tm-stop" step="1" value="' + esc(toTime(p.stop)) + '"></div>' +
-      '<div class="row"><label></label>' +
-        '<label style="min-width:auto"><input type="checkbox" id="tm-every" ' + (p.every_day ? 'checked' : '') + '> {timing_every}</label></div>' +
-      '<div class="dialog-actions"><button class="btn" id="tm-close">关闭</button>' +
-      '<button class="btn" id="tm-save">保存</button></div>';
-
-    document.getElementById('tm-close').onclick = closeMask;
-    document.getElementById('tm-save').onclick = function () {{
-      function secs(v) {{
-        if (!v) return 0;
-        var parts = v.split(':');
-        var h = parseInt(parts[0], 10) || 0;
-        var m = parseInt(parts[1], 10) || 0;
-        var s = parseInt(parts[2], 10) || 0;
-        return (h * 3600 + m * 60 + s) * 1000;
-      }}
-      ipc({{ cmd: 'timing', every_day: document.getElementById('tm-every').checked,
-        start: secs(document.getElementById('tm-start').value),
-        stop: secs(document.getElementById('tm-stop').value) }});
-      closeMask();
-    }};
-  }}
-
-  function renderSponsor() {{
-    currentKind = 'sponsor';
-    var wx = document.getElementById('wx-img').textContent;
-    var alipay = document.getElementById('alipay-img').textContent;
-    dialog.innerHTML =
-      '<div class="sponsor-tip">{sponsor_tip}</div>' +
-      '<div class="sponsor-imgs"><img src="' + wx + '" alt="微信收款码"><img src="' + alipay + '" alt="支付宝收款码"></div>' +
-      '<div class="dialog-actions"><button class="btn" id="sp-close">关闭</button></div>';
-    document.getElementById('sp-close').onclick = closeMask;
-  }}
-
-  function renderSource(kind) {{
-    currentKind = kind;
-    var src = document.getElementById(kind + '-source').textContent;
-    var cls = kind === 'help' ? 'help-body' : 'about-body';
-    dialog.innerHTML = '<div class="' + cls + '">' + src + '</div>' +
-      '<div class="dialog-actions"><button class="btn" id="src-close">关闭</button></div>';
-    document.getElementById('src-close').onclick = closeMask;
-  }}
+  var testBtn = document.getElementById('opt-test');
+  if (testBtn) testBtn.onclick = function () {{
+    ipc({{ cmd: 'test_api', url: document.getElementById('opt-url').value }});
+  }};
+  var optSave = document.getElementById('opt-save');
+  if (optSave) optSave.onclick = function () {{
+    var speed = parseInt(document.getElementById('opt-speed').value, 10) || 1;
+    var step = parseInt(document.getElementById('opt-step').value, 10) || 1;
+    ipc({{ cmd: 'options', speed: speed, step: step, notice_url: document.getElementById('opt-url').value }});
+  }};
+  var tmSave = document.getElementById('tm-save');
+  if (tmSave) tmSave.onclick = function () {{
+    function secs(v) {{
+      if (!v) return 0;
+      var p = v.split(':');
+      var h = parseInt(p[0], 10) || 0, m = parseInt(p[1], 10) || 0, s = parseInt(p[2], 10) || 0;
+      return (h * 3600 + m * 60 + s) * 1000;
+    }}
+    ipc({{ cmd: 'timing', every_day: document.getElementById('tm-every').checked,
+      start: secs(document.getElementById('tm-start').value),
+      stop: secs(document.getElementById('tm-stop').value) }});
+  }};
 
   window.App = {{
-    update: function (state) {{
-      document.getElementById('status').textContent = state.status || '';
-      document.getElementById('url').textContent = state.url || '';
-      document.getElementById('speed').textContent = state.speed_text || '';
-      var autoBtn = document.querySelector('[data-action="auto"]');
-      if (autoBtn) autoBtn.classList.toggle('active', !!state.auto);
-      document.body.classList.toggle('toolbar-hidden', !state.pinned);
-    }},
-    openDialog: function (kind, payload) {{
-      payload = payload || {{}};
-      if (kind === 'options') renderOptions(payload);
-      else if (kind === 'timing') renderTiming(payload);
-      else if (kind === 'sponsor') renderSponsor();
-      else if (kind === 'help') renderSource('help');
-      else if (kind === 'about') renderSource('about');
-      openMask();
-    }},
-    closeDialog: closeMask,
     setTestResult: function (ok) {{
       var tip = document.getElementById('dialog-tip');
       if (!tip) return;
@@ -413,31 +470,11 @@ pub fn build_html(prefs: &Preferences) -> String {
       tip.textContent = ok ? 'OK' : 'BAD';
     }}
   }};
-
-  document.querySelectorAll('.tb-btn').forEach(function (btn) {{
-    btn.addEventListener('click', function () {{
-      ipc({{ cmd: 'action', action: btn.dataset.action }});
-    }});
-  }});
 }})();
 </script>
 </body>
 </html>"#,
-        app_name = t.app_name,
-        buttons_html = buttons_html,
-        speed_text = speed_text,
-        options_title = t.toolbar_profile,
-        opt_speed = t.options_speed,
-        opt_speed_tip = t.options_tooltip_speed,
-        opt_step = t.options_step,
-        opt_step_tip = t.options_tooltip_step,
-        opt_notice = t.options_finished_notice,
-        opt_placeholder = t.options_finished_placeholder,
-        opt_test = t.options_api_test,
-        timing_title = t.toolbar_timing,
-        timing_start = t.timing_start,
-        timing_stop = t.timing_stop,
-        timing_every = t.timing_every_day,
-        sponsor_tip = t.notice_sponsor,
+        app_name = text().app_name,
+        body = body,
     )
 }

@@ -18,7 +18,7 @@
 | 组件 | 说明 |
 | --- | --- |
 | [tao](https://github.com/tauri-apps/tao) | 跨平台窗口与事件循环 |
-| [wry](https://github.com/tauri-apps/wry) | 跨平台 WebView（外壳透明覆盖层 + 内容页双 WebView） |
+| [wry](https://github.com/tauri-apps/wry) | 跨平台 WebView（工具栏条/状态栏条/内容页/按需弹窗多个子 WebView） |
 | [tray-icon](https://github.com/tauri-apps/tray-icon) | 系统托盘与右键菜单（muda） |
 | [rfd](https://github.com/PolyMeilex/rfd) | 原生文件保存对话框 |
 | [serde / serde_json](https://serde.rs) | 配置序列化 |
@@ -72,10 +72,10 @@ Windows 为主目标平台，代码结构预留跨平台能力；非 Windows 下
 ```
 src/
 ├── main.rs      # 入口，模块声明
-├── app.rs       # 主事件循环、双 WebView、状态与动作分发、定时器
+├── app.rs       # 主事件循环、多 WebView 管理、状态与动作分发、定时器
 ├── bridge.rs    # IPC 消息定义、动作枚举、快捷键映射
 ├── config.rs    # 配置持久化与默认值
-├── shell.rs     # 外壳页面：工具栏、状态栏、模态对话框 HTML/CSS/JS
+├── shell.rs     # 工具栏条、状态栏条、按需弹窗页面的 HTML/CSS/JS
 ├── reader.rs    # 内容 WebView 封装、注入垫片与脚本
 ├── tray.rs      # 系统托盘与右键菜单
 ├── notify.rs    # 通知 GET 请求与提示音
@@ -86,7 +86,7 @@ resources/       # 图标、HTML、收款码、注入脚本等静态资源
 
 ## 架构说明
 
-- **双 WebView 叠加**：外壳 WebView 透明覆盖整窗，承载工具栏、状态栏与对话框面板；内容 WebView 位于工具栏与状态栏之间，加载微信读书。
+- **多个子 WebView 分区**：工具栏条、状态栏条各自为独立窄条子 WebView，只占自身矩形；中间区域由内容页 WebView 独占，直接接收点击与滚动；模态弹窗按需创建、关闭即销毁，平时不遮挡内容页。
 - **IPC**：前端通过 `window.ipc.postMessage(JSON)` 上报，Rust 解析为消息枚举后经事件代理回主线程分发；后台定时器线程通过代理发送节拍事件。
 - **注入脚本**：初始化脚本由桥接垫片 + 原 `resources/js/inject.js` 组成，垫片把 `updateState / sendAction / savedNotes` 与快捷键上报转发到 Rust IPC。
 - **资源内嵌**：图标、SVG、HTML、收款码图片等全部在编译期打包进 exe，运行时不访问外部 `resources` 目录。

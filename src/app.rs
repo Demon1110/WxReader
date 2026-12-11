@@ -1,4 +1,4 @@
-//! 应用主流程：主窗口、外壳/内容双 WebView、事件循环、动作分发。
+//! 应用主流程：主窗口、工具栏/状态栏/内容页多 WebView、事件循环与动作分发。
 
 use std::time::Duration;
 
@@ -9,7 +9,7 @@ use tao::window::{Fullscreen, Window, WindowBuilder};
 use wry::{PageLoadEvent, Rect, WebView, WebViewBuilder};
 
 use crate::assets;
-use crate::bridge::{self, reader_action, ActionKind, IpcMessage};
+use crate::bridge::{self, ActionKind, IpcMessage};
 use crate::config::Preferences;
 use crate::i18n::text;
 use crate::notify;
@@ -48,11 +48,34 @@ struct App {
     proxy: EventLoopProxy<AppEvent>,
     prefs: Preferences,
     window: Window,
-    shell: WebView,
+    /// 顶部工具栏条子 WebView。
+    toolbar: WebView,
+    /// 底部状态栏条子 WebView。
+    statusbar: WebView,
+    /// 内容页 WebView。
     reader: ReaderView,
+    /// 模态弹窗 WebView：按需创建，关闭即销毁。
+    dialog: Option<WebView>,
     status_text: String,
     /// 托盘图标句柄；持有以避免被 drop 后图标移除。
     _tray: Option<tray_icon::TrayIcon>,
+}
+
+/// 子 WebView 通用 IPC 转发闭包构造。
+fn ipc_proxy(
+    proxy: EventLoopProxy<AppEvent>,
+) -> impl Fn(wry::http::Request<String>) + Send + 'static {
+    move |req: wry::http::Request<String>| {
+        let _ = proxy.send_event(AppEvent::Ipc(req.body().clone()));
+    }
+}
+
+/// 矩形（逻辑像素）。
+fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
+    Rect {
+        position: tao::dpi::Position::Logical(tao::dpi::LogicalPosition::new(x, y)),
+        size: tao::dpi::Size::Logical(tao::dpi::LogicalSize::new(w, h)),
+    }
 }
 
 /// 程序入口。
@@ -81,9 +104,9 @@ pub fn run() {
         .build(&event_loop)
         .expect("创建主窗口失败");
 
-    // 内容 WebView：微信读书页面（先创建，位于下层）。
+    // 内容 WebView：微信读书页面（先创建，位于最下层）。
     let start_url = if prefs.latest_url.starts_with("chrome-error://") {
-        crate::reader::HOME_PAGE.to_string()
+        reader::HOME_PAGE.to_string()
     } else {
         prefs.latest_url.clone()
     };
@@ -92,26 +115,28 @@ pub fn run() {
     let reader_webview = WebViewBuilder::new()
         .with_url(start_url)
         .with_initialization_script(reader::initialization_script())
-        .with_ipc_handler(move |req: wry::http::Request<String>| {
-            let _ = reader_proxy.send_event(AppEvent::Ipc(req.body().clone()));
-        })
+        .with_ipc_handler(ipc_proxy(reader_proxy))
         .with_on_page_load_handler(move |event, url| {
             let _ = load_proxy.send_event(AppEvent::PageLoad(event, url));
         })
         .build_as_child(&window)
-        .expect("创建内容 WebView 失败");
+        .expect("创建内容页 WebView 失败");
 
-    // 外壳 WebView：工具栏 + 状态栏，透明覆盖在内容页之上（后创建，位于上层）。
-    let shell_html = shell::build_html(&prefs);
-    let shell_proxy = proxy.clone();
-    let shell = WebViewBuilder::new()
-        .with_transparent(true)
-        .with_html(shell_html)
-        .with_ipc_handler(move |req: wry::http::Request<String>| {
-            let _ = shell_proxy.send_event(AppEvent::Ipc(req.body().clone()));
-        })
+    // 工具栏条（后创建，位于上层，仅占顶部矩形）。
+    let toolbar_html = shell::build_toolbar_html();
+    let toolbar = WebViewBuilder::new()
+        .with_html(toolbar_html)
+        .with_ipc_handler(ipc_proxy(proxy.clone()))
         .build_as_child(&window)
-        .expect("创建外壳 WebView 失败");
+        .expect("创建工具栏 WebView 失败");
+
+    // 状态栏条（位于上层，仅占底部矩形）。
+    let statusbar_html = shell::build_statusbar_html(&prefs);
+    let statusbar = WebViewBuilder::new()
+        .with_html(statusbar_html)
+        .with_ipc_handler(ipc_proxy(proxy.clone()))
+        .build_as_child(&window)
+        .expect("创建状态栏 WebView 失败");
 
     let tray = crate::tray::build(proxy.clone());
 
@@ -119,8 +144,10 @@ pub fn run() {
         proxy: proxy.clone(),
         prefs,
         window,
-        shell,
+        toolbar,
+        statusbar,
         reader: ReaderView::new(reader_webview),
+        dialog: None,
         status_text: String::new(),
         _tray: tray,
     };
@@ -165,9 +192,9 @@ impl App {
             Event::UserEvent(AppEvent::ReadingTick) => self.on_reading_tick(),
             Event::UserEvent(AppEvent::TimingTick) => self.on_timing_tick(),
             Event::UserEvent(AppEvent::TestApiResult(ok)) => {
-                let _ = self
-                    .shell
-                    .evaluate_script(&format!("App.setTestResult({ok});"));
+                if let Some(d) = &self.dialog {
+                    let _ = d.evaluate_script(&format!("App.setTestResult({ok});"));
+                }
             }
             Event::UserEvent(AppEvent::TrayActivate) => self.activate_window(),
             Event::UserEvent(AppEvent::TrayMenuAction(id)) => match id.as_str() {
@@ -202,8 +229,8 @@ impl App {
             }
             IpcMessage::Note { filename, content } => self.export_note(&filename, &content),
             IpcMessage::ReaderAction { action } => match action {
-                reader_action::SCROLL_TO_END => self.on_scroll_to_end(),
-                reader_action::READING_FINISHED => self.on_reading_finished(),
+                bridge::reader_action::SCROLL_TO_END => self.on_scroll_to_end(),
+                bridge::reader_action::READING_FINISHED => self.on_reading_finished(),
                 _ => {}
             },
             IpcMessage::Options {
@@ -215,6 +242,7 @@ impl App {
                 self.prefs.step = Preferences::clamp_step(step);
                 self.prefs.notice_url = notice_url;
                 let _ = self.prefs.save();
+                self.close_dialog();
                 self.refresh_shell();
             }
             IpcMessage::Timing {
@@ -226,6 +254,7 @@ impl App {
                 self.prefs.timing_start = start;
                 self.prefs.timing_stop = stop;
                 let _ = self.prefs.save();
+                self.close_dialog();
             }
             IpcMessage::TestApi { url } => {
                 let proxy_clone = self.proxy.clone();
@@ -234,6 +263,7 @@ impl App {
                     let _ = proxy_clone.send_event(AppEvent::TestApiResult(ok));
                 });
             }
+            IpcMessage::CloseDialog => self.close_dialog(),
         }
     }
 
@@ -248,6 +278,7 @@ impl App {
             ActionKind::Pinned => {
                 self.prefs.pinned = !self.prefs.pinned;
                 let _ = self.prefs.save();
+                self.relayout();
                 self.refresh_shell();
             }
             ActionKind::Export => {
@@ -372,11 +403,23 @@ impl App {
         self.window.set_focus();
     }
 
-    /// 打开外壳模态对话框。
-    fn open_dialog(&self, kind: &str, payload: Option<serde_json::Value>) {
+    /// 打开模态弹窗：新建独立 WebView 铺满；关闭时销毁。
+    fn open_dialog(&mut self, kind: &str, payload: Option<serde_json::Value>) {
         let payload = payload.unwrap_or(json!({}));
-        let js = format!("App.openDialog({kind:?}, {payload});");
-        let _ = self.shell.evaluate_script(&js);
+        let html = shell::build_dialog_html(kind, &payload);
+        let proxy = self.proxy.clone();
+        let wv = WebViewBuilder::new()
+            .with_html(html)
+            .with_ipc_handler(ipc_proxy(proxy))
+            .build_as_child(&self.window)
+            .expect("创建弹窗 WebView 失败");
+        self.dialog = Some(wv);
+        self.relayout();
+    }
+
+    /// 关闭并销毁当前弹窗。
+    fn close_dialog(&mut self) {
+        self.dialog = None;
     }
 
     /// 导出笔记到本地 Markdown 文件。
@@ -390,42 +433,68 @@ impl App {
         }
     }
 
-    /// 按窗口尺寸重新排布两个 WebView。
+    /// 按窗口尺寸重新排布各子 WebView。
     fn relayout(&mut self) {
         let size = self.window.inner_size();
         let scale = self.window.scale_factor();
         let width = size.width as f64 / scale;
         let height = size.height as f64 / scale;
 
-        let _ = self.shell.set_bounds(Rect {
-            position: tao::dpi::Position::Logical(tao::dpi::LogicalPosition::new(0.0, 0.0)),
-            size: tao::dpi::Size::Logical(tao::dpi::LogicalSize::new(width, height)),
-        });
-        let _ = self.reader.webview().set_bounds(Rect {
-            position: tao::dpi::Position::Logical(tao::dpi::LogicalPosition::new(
-                0.0,
-                TOOLBAR_HEIGHT,
-            )),
-            size: tao::dpi::Size::Logical(tao::dpi::LogicalSize::new(
-                width,
-                (height - TOOLBAR_HEIGHT - STATUSBAR_HEIGHT).max(0.0),
-            )),
-        });
+        let toolbar_visible = self.prefs.pinned;
+        let reader_top = if toolbar_visible { TOOLBAR_HEIGHT } else { 0.0 };
+        let reader_height = (height - reader_top - STATUSBAR_HEIGHT).max(0.0);
+
+        // 工具栏条：隐藏时收缩到零矩形，不占用空间、不拦截事件。
+        if toolbar_visible {
+            let _ = self
+                .toolbar
+                .set_bounds(rect(0.0, 0.0, width, TOOLBAR_HEIGHT));
+        } else {
+            let _ = self.toolbar.set_bounds(rect(0.0, 0.0, 0.0, 0.0));
+        }
+
+        // 内容页：铺满中间区域，直接接收点击与滚动。
+        let _ = self
+            .reader
+            .webview()
+            .set_bounds(rect(0.0, reader_top, width, reader_height));
+
+        // 状态栏条：底部。
+        let _ = self.statusbar.set_bounds(rect(
+            0.0,
+            height - STATUSBAR_HEIGHT,
+            width,
+            STATUSBAR_HEIGHT,
+        ));
+
+        // 弹窗：铺满全屏（模态遮挡）。
+        if let Some(d) = &self.dialog {
+            let _ = d.set_bounds(rect(0.0, 0.0, width, height));
+        }
     }
 
-    /// 推送最新状态到外壳页面。
+    /// 推送最新状态到工具栏与状态栏。
     fn refresh_shell(&self) {
         let speed_text = text()
             .tips_speed
             .replace("{}", &self.prefs.speed.to_string());
-        let state = json!({
-            "status": self.status_text,
-            "url": self.reader.url(),
-            "speed_text": speed_text,
+
+        let toolbar_state = json!({
             "auto": self.prefs.scrollable,
             "pinned": self.prefs.pinned,
         });
-        let _ = self.shell.evaluate_script(&format!("App.update({state});"));
+        let _ = self
+            .toolbar
+            .evaluate_script(&format!("App.update({toolbar_state});"));
+
+        let status_state = json!({
+            "status": self.status_text,
+            "url": self.reader.url(),
+            "speed_text": speed_text,
+        });
+        let _ = self
+            .statusbar
+            .evaluate_script(&format!("App.update({status_state});"));
     }
 
     /// 保存窗口尺寸并退出。

@@ -63,6 +63,8 @@ pub enum IpcMessage {
     },
     /// 测试读完通知接口。
     TestApi { url: String },
+    /// 关闭模态弹窗。
+    CloseDialog,
 }
 
 /// 解析 IPC 文本消息。
