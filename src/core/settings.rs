@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use include_dir::{include_dir, Dir};
 
@@ -382,8 +382,42 @@ impl AppConfig {
         Self::config_dir().join("config.yaml")
     }
 
+    /// 把旧版写入 Roaming（`dirs::config_dir`）的配置迁移到 Local 数据目录。
+    ///
+    /// 仅当本地缺少关键配置而旧目录存在时执行；本地已有文件不覆盖，
+    /// 迁移后旧目录重命名为 `WxReader.legacy-backup` 作为回滚备份。
+    pub fn migrate_legacy_config() {
+        let local = Self::config_dir();
+        let Some(legacy) = dirs::config_dir().map(|d| d.join("WxReader")) else {
+            return;
+        };
+        if !legacy.is_dir() || legacy == local {
+            return;
+        }
+        let local_has = local.join("config.yaml").exists() || local.join("WxReader.json").exists();
+        if local_has {
+            return;
+        }
+        let _ = fs::create_dir_all(&local);
+        if let Ok(entries) = fs::read_dir(&legacy) {
+            for entry in entries.flatten() {
+                let src = entry.path();
+                let Ok(rel) = src.strip_prefix(&legacy) else { continue };
+                let dst = local.join(rel);
+                if src.is_dir() {
+                    copy_dir_all(&src, &dst);
+                } else if !dst.exists() {
+                    let _ = fs::copy(&src, &dst);
+                }
+            }
+        }
+        let backup = legacy.with_file_name("WxReader.legacy-backup");
+        let _ = fs::rename(&legacy, &backup);
+    }
+
     /// 加载全局配置；缺失或损坏时回退内置默认并落盘模板。
     pub fn load() -> Self {
+        Self::migrate_legacy_config();
         let path = Self::config_path();
         let text = fs::read_to_string(&path).unwrap_or_default();
 
@@ -403,5 +437,20 @@ impl AppConfig {
         fs::create_dir_all(&dir)?;
         let text = serde_yaml::to_string(self).unwrap_or_default();
         fs::write(Self::config_path(), text)
+    }
+}
+
+/// 递归复制目录；目标已存在的文件不覆盖。
+fn copy_dir_all(src: &Path, dst: &Path) {
+    let Ok(entries) = fs::read_dir(src) else { return };
+    let _ = fs::create_dir_all(dst);
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let target = dst.join(entry.file_name());
+        if path.is_dir() {
+            copy_dir_all(&path, &target);
+        } else if !target.exists() {
+            let _ = fs::copy(&path, &target);
+        }
     }
 }
