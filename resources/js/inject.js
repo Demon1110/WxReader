@@ -225,8 +225,6 @@ function isScrollToEnd() {
  */
 function watchScroll() {
     document.onscroll = function () {
-        // 正文抓取遍历期间屏蔽翻章动作，避免被误判为读到章末。
-        if (Capture.traversing) return;
         if (isScrollToEnd()) {
             sendAction(Action.ScrollToEnd);
         }
@@ -237,11 +235,9 @@ function watchScroll() {
  * 切换下一章
  */
 function nextChapter() {
-    // 正文抓取遍历期间禁止翻章，避免清掉已捕获条目。
-    if (Capture.traversing) return;
     if (isPageLoading()) return;
 
-    resetCapturedText();
+    resetNet();
     let element = document.querySelector('.readerFooter_button');
     if (element) {
         // 下一章: 按下向右按键（按键码39）
@@ -292,222 +288,229 @@ function doScroll(offset_y = 0) {
     updateState(`自动阅读中...`);
 }
 
-// --------------------------- 正文抓取（Canvas 绘制拦截原型） ---------------------------
+// --------------------------- 正文抓取（章节接口拦截与解码） ---------------------------
 
-const Capture = {
+const Net = {
     installed: false,
-    traversing: false,
-    entries: [],
-    seen: new Set()
+    shards: {},
+    emittedKey: ''
 };
 
-/** 记录一次上屏文字及其文档坐标（由局部坐标换算）。 */
-function captureTextEntry(text, ctx, x, y) {
-    if (text == null) return;
-    const t = String(text);
-    if (t.trim() === '') return;
+/** 从章节接口 URL 提取分片标识：e_0/e_1/e_3/e_2 或 t_0/t_1。 */
+function shardKeyOf(url) {
+    const m = String(url || '').match(/chapter\/(e_\d|t_\d)/);
+    return m ? m[1] : null;
+}
 
-    let docX = x, docY = y;
+/** 缓存一片完整响应；到齐后尝试解码并回传。 */
+function storeShard(url, body) {
+    const k = shardKeyOf(url);
+    if (k && body != null) Net.shards[k] = String(body);
+    maybeEmitChapter();
+}
+
+/** 包装 fetch 与 XHR，需在页面业务脚本发起请求之前安装。 */
+function installNetCapture() {
+    if (Net.installed) return;
+    Net.installed = true;
+
+    const of = window.fetch;
+    window.fetch = function () {
+        let url = arguments[0];
+        if (typeof url === 'object' && url) url = url.url;
+        try {
+            return of.apply(this, arguments).then(function (r) {
+                try { r.clone().text().then(function (t) { storeShard(url, t); }); } catch (e) {}
+                return r;
+            });
+        } catch (e) {
+            return of.apply(this, arguments);
+        }
+    };
+
+    const oo = XMLHttpRequest.prototype.open;
+    const os = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function (m, u) {
+        this.__u = u;
+        return oo.apply(this, arguments);
+    };
+    XMLHttpRequest.prototype.send = function () {
+        const x = this;
+        x.addEventListener('load', function () { storeShard(x.__u, x.responseText); });
+        return os.apply(this, arguments);
+    };
+}
+
+/** 容错 base64 解码：URL-safe 字符归一、补填充、过滤非法字符后按位还原 UTF-8。 */
+function b64DecodeUtf8(data) {
+    data = data.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = data.length % 4;
+    if (pad > 0) data += '='.repeat(4 - pad);
+    data = data.replace(/[^A-Za-z0-9+/=]/g, '');
+    const idx = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    let bits = '';
+    for (let i = 0; i < data.length; i++) {
+        const ch = data[i];
+        if (ch === '=') continue;
+        const v = idx.indexOf(ch);
+        if (v < 0) continue;
+        bits += v.toString(2).padStart(6, '0');
+    }
+    const bytes = [];
+    for (let j = 0; j + 8 <= bits.length; j += 8) {
+        bytes.push(parseInt(bits.slice(j, j + 8), 2));
+    }
+    return new TextDecoder('utf-8').decode(Uint8Array.from(bytes));
+}
+
+/** 依据编码串尾部字节推导需要交换的位置（与前端置换算法对应）。 */
+function swapPositions(encoded) {
+    const length = encoded.length;
+    if (length < 4) return [];
+    if (length < 11) return [0, 2];
+
+    const n = Math.min(4, Math.floor((length + 9) / 10));
+    const tmpParts = [];
+    for (let i = length; i >= length - n + 1; i--) {
+        let byte = encoded.charCodeAt(i - 1);
+        let bin = '';
+        do {
+            bin = (byte % 2) + bin;
+            byte = Math.floor(byte / 2);
+        } while (byte !== 0);
+        tmpParts.push(String(parseInt(bin, 4) || 0));
+    }
+    const tmp = tmpParts.join('');
+
+    const result = [];
+    const m = length - n - 2;
+    const step = String(m).length;
+    let i = 1;
+    while (result.length < 10 && i + step - 1 < tmp.length) {
+        const a = parseInt(tmp.slice(i - 1, i - 1 + step), 10) || 0;
+        result.push(a % m);
+        const end2 = Math.min(i + step, tmp.length);
+        if (i + 1 <= tmp.length) {
+            const b = parseInt(tmp.slice(i, end2), 10) || 0;
+            result.push(b % m);
+        }
+        i += step;
+    }
+    return result;
+}
+
+/** 按推导位置把被交换的字符还原回原序。 */
+function reverseSwaps(encoded, positions) {
+    const chars = encoded.split('');
+    for (let i = positions.length; i >= 1; i -= 2) {
+        for (let k = 1; k >= 0; k--) {
+            const left = positions[i - 1] + k + 1;
+            const right = positions[i - 2] + k + 1;
+            const l = left - 1, r = right - 1;
+            const t = chars[l]; chars[l] = chars[r]; chars[r] = t;
+        }
+    }
+    return chars.join('');
+}
+
+/** 去掉响应首部 32 字符 MD5 校验位。 */
+function bodyOf(resp) {
+    if (!resp || resp.length <= 32) return '';
+    return resp.slice(32);
+}
+
+/**
+ * 多片编码体先拼接，再整体去首字符、置换还原、base64 解码。
+ * base64 按 3 字节分组，跨分片边界不可独立解码。
+ */
+function decodeShards(resps) {
+    const body = resps.map(bodyOf).filter(Boolean).join('');
+    if (!body) return '';
+    const encoded = body.slice(1);
+    const restored = reverseSwaps(encoded, swapPositions(encoded));
+    return b64DecodeUtf8(restored);
+}
+
+/** e_0 以 `{` 开头表示 TXT 格式，走 t_0/t_1；否则走 e_0/e_1/e_3。 */
+function currentShardKeys() {
+    const e0 = bodyOf(Net.shards['e_0'] || '');
+    if (e0.charAt(0) === '{') return ['t_0', 't_1'];
+    return ['e_0', 'e_1', 'e_3'];
+}
+
+/** 解码当前章 XHTML；分片未到齐时返回空串。 */
+function decodeChapterXhtml() {
+    const keys = currentShardKeys();
+    const resps = keys.map(function (k) { return Net.shards[k]; });
+    if (resps.some(function (r) { return !r; })) return '';
+    return decodeShards(resps);
+}
+
+/** 从 XHTML 抽取标题与正文段落，按段以空行分隔。 */
+function xhtmlToText(xhtml) {
+    if (!xhtml) return '';
+    let doc;
     try {
-        const canvas = ctx && ctx.canvas;
-        if (canvas) {
-            const rect = canvas.getBoundingClientRect();
-            const st = document.documentElement.scrollTop || document.body.scrollTop;
-            const sl = document.documentElement.scrollLeft || document.body.scrollLeft;
-            docX = rect.left + sl + x;
-            docY = rect.top + st + y;
-        }
-    } catch (e) { /* 换算失败时退回局部坐标 */ }
-
-    const key = Math.round(docX * 10) + '|' + Math.round(docY * 10) + '|' + t;
-    if (Capture.seen.has(key)) return;
-    Capture.seen.add(key);
-    Capture.entries.push({ t, x: docX, y: docY });
-}
-
-/** 包裹某类 2D 上下文的文字绘制方法，在文字上屏前截获明文。 */
-function wrapContextProto(proto) {
-    const origFillText = proto.fillText;
-    const origStrokeText = proto.strokeText;
-    proto.fillText = function (text, x, y) {
-        captureTextEntry(text, this, x, y);
-        return origFillText.apply(this, arguments);
-    };
-    proto.strokeText = function (text, x, y) {
-        captureTextEntry(text, this, x, y);
-        return origStrokeText.apply(this, arguments);
-    };
-}
-
-/** 包裹普通与离屏 2D 上下文；需在页面业务脚本创建上下文之前安装。 */
-function installCanvasCapture() {
-    if (Capture.installed) return;
-    Capture.installed = true;
-    wrapContextProto(CanvasRenderingContext2D.prototype);
-    if (typeof OffscreenCanvasRenderingContext2D !== 'undefined') {
-        wrapContextProto(OffscreenCanvasRenderingContext2D.prototype);
+        doc = new DOMParser().parseFromString(xhtml, 'application/xhtml+xml');
+    } catch (e) {
+        return '';
     }
-}
-
-/** 清洗单段文本：去除零宽字符与多余空白。 */
-function cleanCapturedText(s) {
-    return String(s).split('').filter(function (ch) {
-        var c = ch.charCodeAt(0);
-        return c !== 0x200B && c !== 0x200C && c !== 0x200D && c !== 0xFEFF;
-    }).join('')
-    .replace(/[ \t]+/g, " ")
-    .trim();
-}
-
-/** 把捕获条目按基线坐标聚合成行，返回每行的首行横坐标与文本。 */
-function captureLines() {
-    const sorted = Capture.entries.slice().sort((a, b) => a.y - b.y || a.x - b.x);
-    const rows = [];
-    let current = null;
-    for (const entry of sorted) {
-        if (!current || Math.abs(entry.y - current.y0) > 10) {
-            current = { y0: entry.y, items: [entry] };
-            rows.push(current);
-        } else {
-            current.items.push(entry);
-        }
-    }
-    return rows.map(row => {
-        row.items.sort((a, b) => a.x - b.x);
-        return { y: row.y0, x: row.items[0].x, text: row.items.map(item => item.t).join('') };
+    const out = [];
+    doc.querySelectorAll('h1, h2, h3, h4, p').forEach(function (el) {
+        const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (t) out.push(t);
     });
+    return out.join('\n\n');
 }
 
-/** 取行距众数（段内行距），作为段间距判定基准。 */
-function modeGap(gaps) {
-    const freq = {};
-    let best = 0, bestN = 0;
-    for (const g of gaps) {
-        freq[g] = (freq[g] || 0) + 1;
-        if (freq[g] > bestN) { bestN = freq[g]; best = g; }
+/** 解码并抽取当前章纯文本。 */
+function extractChapterText() {
+    return xhtmlToText(decodeChapterXhtml());
+}
+
+/** 当前分片组合的去重标识，避免同一章重复回传。 */
+function chapterEmittedKey() {
+    return currentShardKeys().map(function (k) {
+        return k + ':' + (Net.shards[k] ? Net.shards[k].length : 0);
+    }).join('|');
+}
+
+/** 分片到齐后自动解码回传 Rust。 */
+function maybeEmitChapter() {
+    const text = extractChapterText();
+    if (!text) return;
+    const key = chapterEmittedKey();
+    if (key === Net.emittedKey) return;
+    Net.emittedKey = key;
+    if (typeof window.sendChapterText === 'function') {
+        window.sendChapterText(text);
     }
-    return best;
+    const count = text.replace(/\s/g, '').length;
+    updateState(`已抓取正文 ${count} 字`);
 }
 
-/**
- * 按段间距把视觉折行合并回段落。
- * Canvas 段首不做横坐标缩进，段落边界只能靠垂直行距：段间距明显大于段内行距。
- */
-function mergeParagraphs(lines) {
-    const clean = [];
-    for (const line of lines) {
-        const text = cleanCapturedText(line.text);
-        if (text) clean.push({ y: line.y, text });
-    }
-    if (clean.length === 0) return '';
-
-    const gaps = [];
-    for (let i = 1; i < clean.length; i++) gaps.push(clean[i].y - clean[i - 1].y);
-    const lineGap = gaps.length > 0 ? modeGap(gaps) : 0;
-    // 阈值取段内行距的 1.35 倍；无基准时退化为固定 100px。
-    const paraGap = lineGap > 0 ? lineGap * 1.35 : 100;
-
-    const paragraphs = [clean[0].text];
-    for (let i = 1; i < clean.length; i++) {
-        const gap = clean[i].y - clean[i - 1].y;
-        if (gap > paraGap) {
-            paragraphs.push(clean[i].text);
-        } else {
-            paragraphs[paragraphs.length - 1] += clean[i].text;
-        }
-    }
-    return paragraphs.join('\n\n');
+/** 清空分片缓存（翻章后调用，避免跨章串文）。 */
+function resetNet() {
+    Net.shards = {};
+    Net.emittedKey = '';
 }
 
-/** 聚合当前已捕获条目为带段落分隔的纯文本。 */
-function assembleCapturedText() {
-    if (Capture.entries.length === 0) return '';
-    return mergeParagraphs(captureLines());
-}
-
-/** 清空已捕获条目（翻章后调用，避免跨章串文）。 */
-function resetCapturedText() {
-    Capture.entries = [];
-    Capture.seen = new Set();
-}
-
-/**
- * 逐步滚动遍历整章，边滚边累积上屏文字，到底后回调。
- * 正文按分段离屏 canvas 渲染，段内文字多在加载时一次性绘制、并可能
- * 异步补画；到底后需静默收敛一段时间，待条目数不再增长再回传，避免
- * 末尾内容被截断。
- */
-function traverseChapter(onDone) {
-    Capture.traversing = true;
-    scroll({ left: 0, top: 0, behavior: 'auto' });
-    let stable = 0;
-    let prevH = 0;
-
-    const finish = () => {
-        Capture.traversing = false;
-        onDone();
-    };
-
-    // 静默收敛：采样条目数，连续多次不再增长即视为补画完成；带步数上限兜底。
-    const settle = () => {
-        let settle = 0;
-        let prevN = 0;
-        let ticks = 0;
-        const tick = () => {
-            const n = Capture.entries.length;
-            settle = (n === prevN) ? settle + 1 : 0;
-            prevN = n;
-            ticks++;
-            if (settle >= 4 || ticks >= 20) {
-                finish();
-                return;
-            }
-            setTimeout(tick, 300);
-        };
-        setTimeout(tick, 300);
-    };
-
-    const step = () => {
-        if (isPageLoading()) {
-            setTimeout(step, 300);
-            return;
-        }
-        const h = document.documentElement.scrollHeight || document.body.scrollHeight;
-        if (isScrollToEnd()) {
-            // 虚拟滚动会边滚边加载，高度增长期间不算到底；高度连续多次
-            // 不再增长且仍在底部，才进入收敛等待。
-            stable = h === prevH ? stable + 1 : 0;
-            prevH = h;
-            if (stable >= 3) {
-                settle();
-                return;
-            }
-        } else {
-            stable = 0;
-            prevH = h;
-            const top = document.documentElement.scrollTop || document.body.scrollTop;
-            const vh = document.documentElement.clientHeight || document.body.clientHeight;
-            scroll({ left: 0, top: top + vh * 0.9, behavior: 'auto' });
-        }
-        setTimeout(step, 250);
-    };
-    setTimeout(step, 300);
-}
-
-/** 触发一次正文抓取：先遍历整章，聚合后回传 Rust。 */
+/** 手动触发一次正文抓取：直接解码已缓存分片并回传 Rust。 */
 function captureChapterText() {
-    traverseChapter(() => {
-        const text = assembleCapturedText();
-        if (typeof window.sendChapterText === 'function') {
-            window.sendChapterText(text);
-        }
-        const count = text.replace(/\s/g, '').length;
-        updateState(`已抓取正文 ${count} 字`);
-    });
+    const text = extractChapterText();
+    if (!text) {
+        updateState('章节正文尚未就绪');
+        return;
+    }
+    if (typeof window.sendChapterText === 'function') {
+        window.sendChapterText(text);
+    }
+    const count = text.replace(/\s/g, '').length;
+    updateState(`已抓取正文 ${count} 字`);
 }
 
-// 必须在页面业务脚本绘制离屏段之前安装拦截；onload 再挂滚动/选中监听。
-installCanvasCapture();
+// 必须在页面业务脚本发起请求之前安装拦截；onload 再挂滚动/选中监听。
+installNetCapture();
 
 window.onload = function () {
     watchScroll();
