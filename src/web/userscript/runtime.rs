@@ -4,9 +4,11 @@
 //! GM 方法经垫片转发到宿主 IPC；脚本执行异常被捕获并上报，不影响内置功能。
 
 use serde_json::json;
+use std::path::Path;
 
 use crate::web::userscript::manifest::RunAt;
 use crate::web::userscript::registry::ScriptRegistry;
+use crate::web::userscript::resource::{self, ResolvedResource};
 use crate::web::userscript::store::ScriptStore;
 
 /// 把运行时机归一为油猴风格字符串。
@@ -34,6 +36,15 @@ pub fn assemble(registry: &ScriptRegistry, store: &ScriptStore, url: &str) -> St
                     "runAt": run_at_str(m.run_at),
                     "source": m.source,
                     "store": store.load(s.id()),
+                    "resources": m
+                        .resources
+                        .iter()
+                        .map(|(n, u)| {
+                            let dir = s.path().parent().unwrap_or(Path::new("."));
+                            resource::resolve(dir, n, u)
+                        })
+                        .map(|r: ResolvedResource| resource::to_json(&r))
+                        .collect::<Vec<_>>(),
                 })
             })
         })
@@ -60,6 +71,40 @@ const SHIM: &str = r#"(function () {
   var __menu = {};
   var __menuSeq = 0;
   window.__wxMenu = __menu;
+
+  var __wxXhrCb = {};
+  var __xhrSeq = 0;
+  window.__wxXhr = {
+    resolve: function (id, outcome) {
+      var d = __wxXhrCb[id];
+      if (!d) return;
+      if (outcome.ok !== undefined) {
+        if (d.onload) d.onload(outcome.ok);
+      } else if (d.onerror) {
+        d.onerror(outcome.err || { error: 'unknown' });
+      }
+      delete __wxXhrCb[id];
+    }
+  };
+
+  function __resource(meta, name) {
+    var list = meta.resources || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].name === name) return list[i];
+    }
+    return null;
+  }
+
+  function __dataUrlText(dataUrl) {
+    var comma = dataUrl.indexOf(',');
+    if (comma < 0) return '';
+    var encoded = dataUrl.slice(comma + 1);
+    try {
+      return decodeURIComponent(encoded.replace(/\+/g, '%20'));
+    } catch (e) {
+      return '';
+    }
+  }
 
   function __gmFor(meta, store) {
     return {
@@ -100,6 +145,34 @@ const SHIM: &str = r#"(function () {
       unregisterMenuCommand: function (id) {
         delete __menu[id];
         __send({ cmd: 'gm_menu', script: meta.id, op: 'unregister', id: id });
+      },
+      GM_xmlhttpRequest: function (details) {
+        var id = meta.id + '::xhr-' + (++__xhrSeq);
+        __wxXhrCb[id] = details;
+        __send({
+          cmd: 'gm_xhr',
+          id: id,
+          method: details.method || 'GET',
+          url: details.url,
+          headers: details.headers || {},
+          data: details.data != null ? String(details.data) : null,
+          timeout: details.timeout || 0,
+          responseType: details.responseType || '',
+          anonymous: !!details.anonymous
+        });
+        return {
+          abort: function () { __send({ cmd: 'gm_xhr_abort', id: id }); }
+        };
+      },
+      getResourceURL: function (name) {
+        var r = __resource(meta, name);
+        return r ? r.dataUrl : '';
+      },
+      getResourceText: function (name) {
+        var r = __resource(meta, name);
+        if (!r) return '';
+        if (r.url.indexOf('data:') === 0) return __dataUrlText(r.url);
+        return r.text || '';
       },
       info: {
         name: meta.name,

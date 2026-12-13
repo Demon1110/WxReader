@@ -49,6 +49,11 @@ impl RegisteredScript {
     pub fn matcher(&self) -> &UrlMatcher {
         &self.matcher
     }
+
+    /// 脚本文件路径。
+    pub fn path(&self) -> &PathBuf {
+        &self.path
+    }
 }
 
 /// 启停状态持久化结构：`id -> 是否启用`。

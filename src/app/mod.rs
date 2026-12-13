@@ -22,7 +22,9 @@ use crate::platform::tray;
 use crate::web::assets;
 use crate::web::reader::{self, ReaderView};
 use crate::web::shell;
-use crate::web::userscript::{runtime, ScriptRegistry, ScriptStore};
+use crate::web::userscript::{runtime, xhr, ScriptRegistry, ScriptStore};
+use crate::web::userscript::xhr::GmXhrRequest;
+use crate::core::bridge::GmXhrOutcome;
 
 /// 应用自定义事件。
 pub enum AppEvent {
@@ -44,6 +46,8 @@ pub enum AppEvent {
     TrayMenuAction(String),
     /// 本地 API 触发的动作（等价工具栏/快捷键点击）。
     TriggerAction(ActionKind),
+    /// 跨域请求结果回调解。
+    GmXhrDone { id: String, outcome: GmXhrOutcome },
 }
 
 /// 应用状态与句柄集合。
@@ -263,6 +267,13 @@ impl App {
                 _ => {}
             },
             Event::UserEvent(AppEvent::TriggerAction(action)) => self.dispatch(action),
+            Event::UserEvent(AppEvent::GmXhrDone { id, outcome }) => {
+                let key = serde_json::json!(id);
+                let payload =
+                    serde_json::to_string(&outcome).unwrap_or_else(|_| "null".to_string());
+                let js = format!("if (window.__wxXhr) {{ window.__wxXhr.resolve({key}, {payload}); }}");
+                self.reader.eval(&js);
+            }
             Event::WindowEvent {
                 event: WindowEvent::Resized(_),
                 ..
@@ -352,6 +363,26 @@ impl App {
             IpcMessage::GmError { script, message } => {
                 self.status_text = format!("[脚本 {script}] {}", message);
                 self.refresh_shell();
+            }
+            IpcMessage::GmXhr { id, method, url, headers, data, timeout, response_type, anonymous } => {
+                let req = Box::new(GmXhrRequest {
+                    id,
+                    method,
+                    url,
+                    headers,
+                    data,
+                    timeout,
+                    response_type,
+                    anonymous,
+                });
+                let proxy = self.proxy.clone();
+                std::thread::spawn(move || {
+                    let outcome = xhr::perform(&req);
+                    let _ = proxy.send_event(AppEvent::GmXhrDone {
+                        id: req.id.clone(),
+                        outcome,
+                    });
+                });
             }
         }
     }

@@ -4,8 +4,9 @@
 //! `window.ipc.postMessage(JSON.stringify(...))` 向 Rust 发送消息，
 //! Rust 侧解析为 [`IpcMessage`] 后分发到对应动作。
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 
 /// 工具栏/快捷键动作，对齐原项目 `Menus.py` 的触发项。
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Hash)]
@@ -217,6 +218,18 @@ pub enum IpcMessage {
     },
     /// 第三方脚本执行异常上报。
     GmError { script: String, message: String },
+    /// 第三方脚本发起跨域请求（`GM_xmlhttpRequest`）。
+    GmXhr {
+        /// 请求 ID，用于关联回调。
+        id: String,
+        method: String,
+        url: String,
+        headers: HashMap<String, String>,
+        data: Option<String>,
+        timeout: u64,
+        response_type: String,
+        anonymous: bool,
+    },
 }
 
 /// 解析 IPC 文本消息。
@@ -260,4 +273,32 @@ pub fn shortcut_action(key: u32) -> Option<ActionKind> {
         189 => Some(ActionKind::SpeedDown),
         _ => None,
     }
+}
+
+/// `GM_xmlhttpRequest` 响应结果（回传页面垫片）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GmXhrResponse {
+    /// XHR readyState，完成时为 4。
+    pub ready_state: u8,
+    /// HTTP 状态码。
+    pub status: u16,
+    /// 状态描述文本。
+    pub status_text: String,
+    /// 最终响应地址（跟随重定向后）。
+    pub final_url: String,
+    /// 响应头（原始字符串）。
+    pub response_headers: String,
+    /// 按 responseType 解析后的响应体。
+    pub response: Value,
+    /// 响应体纯文本。
+    pub response_text: String,
+}
+
+/// 请求结果：成功响应或失败原因。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GmXhrOutcome {
+    Ok(GmXhrResponse),
+    Err { error: String },
 }
