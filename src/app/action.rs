@@ -151,9 +151,10 @@ impl App {
         notify::beep();
 
         let url = self.prefs.notice_url.clone();
+        let ua = self.settings.userscript.user_agent.clone();
         if !url.is_empty() {
             std::thread::spawn(move || {
-                notify::http_get(&url);
+                notify::http_get(&url, &ua);
             });
         }
     }

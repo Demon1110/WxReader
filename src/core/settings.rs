@@ -130,6 +130,9 @@ pub struct UserscriptConfig {
     /// 未声明 `@grant` 时默认开放的 GM 方法集。
     #[serde(default)]
     pub default_grant: Vec<String>,
+    /// 跨域请求 User-Agent；留空使用默认值。
+    #[serde(default = "default_user_agent")]
+    pub user_agent: String,
 }
 
 impl Default for UserscriptConfig {
@@ -140,6 +143,7 @@ impl Default for UserscriptConfig {
             allow_bare_js: false,
             allow_remote_require: false,
             default_grant: Vec::new(),
+            user_agent: default_user_agent(),
         }
     }
 }
@@ -261,6 +265,9 @@ fn default_api_port() -> u16 {
 }
 fn default_userscript_enabled() -> bool {
     true
+}
+fn default_user_agent() -> String {
+    "WxReader/0.1".to_string()
 }
 
 impl Default for RectCfg {

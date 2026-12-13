@@ -60,6 +60,8 @@ userscript:
   allow_remote_require: false
   # 未声明 @grant 时默认开放的 GM 方法集。
   default_grant: []
+  # 跨域请求 User-Agent；留空使用默认值。
+  user_agent: "WxReader/0.1"
 
 reader:
   # 首页与阅读页地址前缀。
