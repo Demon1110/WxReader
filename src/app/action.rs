@@ -13,6 +13,7 @@ use crate::core::i18n::text;
 use crate::core::notify;
 use crate::web::shell;
 use crate::web::userscript::runtime;
+use crate::web::userscript::ScriptRegistry;
 
 impl App {
     /// 工具栏/快捷键动作分发，对齐原 `WindowView` 各 `onToolbar*`。
@@ -280,6 +281,7 @@ impl App {
             "cdp_host": self.settings.cdp.host,
             "cdp_port": self.settings.cdp.port,
             "scripts": self.scripts.summaries(),
+            "scripts_enabled": self.settings.userscript.enabled,
             "menu_commands": self
                 .menu_commands
                 .iter()
@@ -356,12 +358,88 @@ impl App {
         let payload = self.build_settings_payload();
         let scripts = payload.get("scripts").cloned().unwrap_or(json!([]));
         let menus = payload.get("menu_commands").cloned().unwrap_or(json!([]));
+        let global = payload.get("scripts_enabled").cloned().unwrap_or(json!(true));
         if let Some(dialog) = &self.dialog {
             let js = format!(
-                "if (window.App && window.App.refreshScripts) {{ window.App.refreshScripts({scripts}, {menus}); }}"
+                "if (window.App && window.App.refreshScripts) {{ window.App.refreshScripts({scripts}, {menus}, {global}); }}"
             );
             let _ = dialog.evaluate_script(&js);
         }
+    }
+
+    /// 打开脚本运行日志所在目录（资源管理器定位）。
+    pub(crate) fn open_script_log(&mut self) {
+        let dir = crate::core::log::log_path()
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(std::env::temp_dir);
+        let _ = std::fs::create_dir_all(&dir);
+        #[cfg(target_os = "windows")]
+        {
+            let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("open").arg(&dir).spawn();
+        }
+        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+        {
+            let _ = std::process::Command::new("xdg-open").arg(&dir).spawn();
+        }
+        self.status_text = format!("日志目录: {}", dir.display());
+        self.refresh_shell();
+    }
+
+    /// 切换脚本总开关：写回配置并按配置重建注册表，随后重新装配页面脚本。
+    pub(crate) fn toggle_script_global(&mut self, enabled: bool) {
+        self.settings.userscript.enabled = enabled;
+        let _ = self.settings.save();
+        self.scripts = ScriptRegistry::load(&self.settings);
+        crate::core::log::info(&format!(
+            "脚本总开关 {}",
+            if enabled { "启用" } else { "停用" }
+        ));
+        self.reassemble_scripts();
+        self.refresh_script_panel();
+    }
+
+    /// 新建脚本并注册；失败原因回显到状态栏。
+    pub(crate) fn add_script(&mut self, name: &str, url: &str, source: &str) {
+        match self
+            .scripts
+            .add_script(&self.settings.userscript, name, url, source)
+        {
+            Ok(_) => {
+                crate::core::log::info(&format!("已新建脚本: {name}"));
+                self.status_text = format!("已添加脚本: {name}");
+            }
+            Err(e) => {
+                crate::core::log::error(&format!("新建脚本失败: {e}"));
+                self.status_text = format!("添加失败: {e}");
+            }
+        }
+        self.refresh_script_panel();
+    }
+
+    /// 从本地文件导入脚本；失败原因回显到状态栏。
+    pub(crate) fn import_script(&mut self) {
+        let dialog = rfd::FileDialog::new().add_filter("用户脚本", &["user.js", "js"]);
+        if let Some(path) = dialog.pick_file() {
+            match self
+                .scripts
+                .import_script(&self.settings.userscript, &path)
+            {
+                Ok(_) => {
+                    crate::core::log::info("脚本导入成功");
+                    self.status_text = "脚本已导入".to_string();
+                }
+                Err(e) => {
+                    crate::core::log::error(&format!("导入脚本失败: {e}"));
+                    self.status_text = format!("导入失败: {e}");
+                }
+            }
+        }
+        self.refresh_script_panel();
     }
 }
 

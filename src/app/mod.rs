@@ -411,6 +411,12 @@ impl App {
                 ));
                 self.refresh_script_panel();
             }
+            IpcMessage::GmScriptGlobal { enabled } => self.toggle_script_global(enabled),
+            IpcMessage::GmScriptAdd { name, url, source } => {
+                self.add_script(&name, &url, &source)
+            }
+            IpcMessage::GmScriptImport => self.import_script(),
+            IpcMessage::GmScriptLog => self.open_script_log(),
             IpcMessage::GmMenuTrigger { id } => {
                 self.trigger_menu_command(&id);
             }

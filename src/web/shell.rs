@@ -399,11 +399,53 @@ fn settings_panel_html() -> String {
     </div>
 
     <div class="pane" data-pane="scripts" hidden>
-      <div class="pane-head">
-        <h2 class="pane-title">脚本管理</h2>
-        <button type="button" class="btn" id="scripts-reload">重载脚本</button>
+      <div class="scripts-head">
+        <div class="scripts-head-text">
+          <div class="scripts-head-title">启用脚本工具</div>
+          <div class="scripts-head-desc">使用 JavaScript 修改请求和响应</div>
+        </div>
+        <label class="switch switch-lg"><input type="checkbox" id="scripts-global"></label>
+        <div class="scripts-actions">
+          <button type="button" class="action-btn" id="scripts-add">
+            <span class="action-icon">+</span><span>添加</span>
+          </button>
+          <button type="button" class="action-btn" id="scripts-import">
+            <span class="action-icon">⇪</span><span>导入</span>
+          </button>
+          <button type="button" class="action-btn" id="scripts-log">
+            <span class="action-icon">▤</span><span>日志</span>
+          </button>
+        </div>
       </div>
-      <div id="scripts-list" class="script-list"></div>
+
+      <div class="script-table">
+        <div class="script-row script-head-row">
+          <div class="col-name">名称</div>
+          <div class="col-toggle">启用</div>
+          <div class="col-url">URL</div>
+        </div>
+        <div id="scripts-list"></div>
+      </div>
+
+      <div id="scripts-form" class="scripts-form" hidden>
+        <div class="field">
+          <div class="field-text"><div class="field-name">脚本名称</div></div>
+          <input type="text" id="script-name" placeholder="脚本展示名">
+        </div>
+        <div class="field">
+          <div class="field-text"><div class="field-name">匹配 URL</div></div>
+          <input type="text" id="script-url" placeholder="https://example.com/*">
+        </div>
+        <div class="field field-column">
+          <div class="field-text"><div class="field-name">脚本代码</div><div class="field-desc">可选，留空生成空模板</div></div>
+          <textarea id="script-source" rows="6" placeholder="// 在此编写脚本逻辑"></textarea>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn" id="script-cancel">取消</button>
+          <button type="button" class="btn primary" id="script-save">确认添加</button>
+        </div>
+      </div>
+
       <h3 class="sub-title">菜单命令</h3>
       <div id="menu-list" class="menu-list"></div>
     </div>
@@ -528,14 +570,50 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
   .btn.primary {{ background: #1677ff; border-color: #1677ff; color: #fff; }}
 
   /* ---- 脚本管理面板 ---- */
-  .pane-head {{ display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }}
-  .script-item {{ background: #fff; border-radius: 12px; padding: 14px 18px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.05); }}
-  .script-main {{ display: flex; align-items: center; justify-content: space-between; gap: 16px; }}
-  .script-name {{ font-size: 14px; color: #333; }}
-  .script-meta {{ font-size: 12px; color: #999; margin-top: 4px; }}
-  .script-matches {{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }}
-  .match-tag {{ font-size: 11px; color: #1677ff; background: #e8f3ff; border-radius: 4px; padding: 2px 8px; }}
-  .script-error {{ font-size: 12px; color: #d4380d; margin-top: 6px; }}
+  .scripts-head {{ display: flex; align-items: center; gap: 16px; margin-bottom: 18px; }}
+  .scripts-head-text {{ flex: 1; }}
+  .scripts-head-title {{ font-size: 16px; color: #333; font-weight: 600; }}
+  .scripts-head-desc {{ font-size: 12px; color: #999; margin-top: 4px; }}
+  .scripts-actions {{ display: flex; align-items: center; gap: 18px; }}
+  .action-btn {{
+    border: none; background: transparent; cursor: pointer; color: #1677ff;
+    font-size: 13px; display: inline-flex; align-items: center; gap: 4px; padding: 4px 2px;
+  }}
+  .action-btn:hover {{ text-decoration: underline; }}
+  .action-icon {{ font-size: 14px; line-height: 1; }}
+
+  .script-table {{ background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.05); }}
+  .script-row {{
+    display: grid; grid-template-columns: 220px 90px 1fr; align-items: center; gap: 12px;
+    padding: 12px 18px; border-top: 1px solid #f2f2f2;
+  }}
+  .script-head-row {{ border-top: none; }}
+  .script-head-row > div {{ font-size: 12px; color: #888; }}
+  .script-row:nth-child(odd) {{ background: #fafafa; }}
+  .col-name {{ font-size: 13px; color: #333; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+  .col-toggle {{ display: flex; justify-content: center; }}
+  .col-url {{ font-size: 12px; color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+
+  .switch {{ position: relative; display: inline-block; width: 36px; height: 20px; }}
+  .switch input {{ opacity: 0; width: 0; height: 0; }}
+  .switch::before {{
+    content: ''; position: absolute; inset: 0; border-radius: 10px; background: #c9c9c9; transition: background .2s;
+  }}
+  .switch::after {{
+    content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+    background: #fff; transition: transform .2s; box-shadow: 0 1px 2px rgba(0,0,0,.2);
+  }}
+  .switch:has(input:checked)::before {{ background: #1677ff; }}
+  .switch:has(input:checked)::after {{ transform: translateX(16px); }}
+
+  .scripts-form {{ background: #fff; border-radius: 12px; padding: 6px 18px; margin: 16px 0; box-shadow: 0 1px 3px rgba(0,0,0,.05); }}
+  .field-column {{ flex-direction: column; align-items: stretch; gap: 8px; }}
+  .field-column textarea {{
+    width: 100%; min-height: 96px; border: 1px solid #d9d9d9; border-radius: 6px;
+    padding: 8px; font-size: 13px; font-family: inherit; resize: vertical;
+  }}
+  .form-actions {{ display: flex; justify-content: flex-end; gap: 10px; padding: 12px 0; }}
+
   .sub-title {{ font-size: 14px; margin: 18px 0 10px; color: #333; }}
   .menu-item {{ display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #fff; border-radius: 10px; padding: 12px 16px; margin-bottom: 10px; }}
   .menu-text {{ font-size: 13px; color: #333; }}
@@ -624,7 +702,7 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
   // ---- 脚本管理：渲染脚本列表与菜单命令 ----
   function escapeText(s) {{ return String(s == null ? '' : s); }}
 
-  function renderScripts(scripts, menus) {{
+  function renderScripts(scripts, menus, globalEnabled) {{
     var list = document.getElementById('scripts-list');
     var menuList = document.getElementById('menu-list');
     if (!list || !menuList) return;
@@ -632,37 +710,24 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
     scripts = scripts || [];
     menus = menus || [];
 
+    var globalCb = document.getElementById('scripts-global');
+    if (globalCb) globalCb.checked = !!globalEnabled;
+
     if (scripts.length === 0) {{
-      list.innerHTML = '<div class="empty-tip">暂无脚本，可将 .user.js 放入脚本目录后点重载</div>';
+      list.innerHTML = '<div class="empty-tip">暂无脚本，点「添加」新建或「导入」本地脚本</div>';
     }} else {{
       list.innerHTML = '';
       scripts.forEach(function (s) {{
-        var item = document.createElement('div');
-        item.className = 'script-item';
+        var row = document.createElement('div');
+        row.className = 'script-row';
 
-        var main = document.createElement('div');
-        main.className = 'script-main';
-
-        var info = document.createElement('div');
         var name = document.createElement('div');
-        name.className = 'script-name';
+        name.className = 'col-name';
         name.textContent = escapeText(s.name);
-        var meta = document.createElement('div');
-        meta.className = 'script-meta';
-        meta.textContent = escapeText(s.namespace || s.id);
-        info.appendChild(name);
-        info.appendChild(meta);
+        name.title = escapeText(s.name);
 
-        var tags = document.createElement('div');
-        tags.className = 'script-matches';
-        (s.matches || []).forEach(function (m) {{
-          var tag = document.createElement('span');
-          tag.className = 'match-tag';
-          tag.textContent = escapeText(m);
-          tags.appendChild(tag);
-        }});
-        info.appendChild(tags);
-
+        var toggleCol = document.createElement('div');
+        toggleCol.className = 'col-toggle';
         var toggle = document.createElement('label');
         toggle.className = 'switch';
         var cb = document.createElement('input');
@@ -672,18 +737,26 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
           ipc({{ cmd: 'gm_script_toggle', id: s.id, enabled: cb.checked }});
         }};
         toggle.appendChild(cb);
+        toggleCol.appendChild(toggle);
 
-        main.appendChild(info);
-        main.appendChild(toggle);
-        item.appendChild(main);
+        var url = document.createElement('div');
+        url.className = 'col-url';
+        var urlText = (s.matches || []).join('；');
+        url.textContent = urlText || '-';
+        url.title = urlText;
+
+        row.appendChild(name);
+        row.appendChild(toggleCol);
+        row.appendChild(url);
+        list.appendChild(row);
 
         if (s.error) {{
           var err = document.createElement('div');
-          err.className = 'script-error';
+          err.className = 'col-url';
+          err.style.color = '#d4380d';
           err.textContent = escapeText(s.error);
-          item.appendChild(err);
+          list.appendChild(err);
         }}
-        list.appendChild(item);
       }});
     }}
 
@@ -716,11 +789,41 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
     }}
   }}
 
-  renderScripts(PAYLOAD.scripts, PAYLOAD.menu_commands);
+  renderScripts(PAYLOAD.scripts, PAYLOAD.menu_commands, PAYLOAD.scripts_enabled);
 
-  var reloadBtn = document.getElementById('scripts-reload');
-  if (reloadBtn) reloadBtn.onclick = function () {{
-    ipc({{ cmd: 'gm_script_reload' }});
+  // 脚本总开关
+  var globalCb = document.getElementById('scripts-global');
+  if (globalCb) globalCb.onchange = function () {{
+    ipc({{ cmd: 'gm_script_global', enabled: globalCb.checked }});
+  }};
+
+  // 导入本地脚本 / 打开运行日志
+  var importBtn = document.getElementById('scripts-import');
+  if (importBtn) importBtn.onclick = function () {{ ipc({{ cmd: 'gm_script_import' }}); }};
+  var logBtn = document.getElementById('scripts-log');
+  if (logBtn) logBtn.onclick = function () {{ ipc({{ cmd: 'gm_script_log' }}); }};
+
+  // 新建脚本表单
+  var form = document.getElementById('scripts-form');
+  var addBtn = document.getElementById('scripts-add');
+  if (addBtn) addBtn.onclick = function () {{
+    form.hidden = false;
+    document.getElementById('script-name').focus();
+  }};
+  var cancelBtn = document.getElementById('script-cancel');
+  if (cancelBtn) cancelBtn.onclick = function () {{ form.hidden = true; }};
+  var saveBtn = document.getElementById('script-save');
+  if (saveBtn) saveBtn.onclick = function () {{
+    ipc({{
+      cmd: 'gm_script_add',
+      name: document.getElementById('script-name').value,
+      url: document.getElementById('script-url').value,
+      source: document.getElementById('script-source').value
+    }});
+    form.hidden = true;
+    document.getElementById('script-name').value = '';
+    document.getElementById('script-url').value = '';
+    document.getElementById('script-source').value = '';
   }};
 
   // 通知接口连通性测试

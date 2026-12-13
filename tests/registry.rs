@@ -74,3 +74,60 @@ fn summaries_expose_name_match_and_enabled() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn add_script_writes_file_and_registers() {
+    let dir = std::env::temp_dir().join(format!("wxreader-registry-add-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+
+    let cfg = test_config(&dir);
+    let mut registry = ScriptRegistry::load(&cfg);
+
+    registry
+        .add_script(&cfg.userscript, "测试脚本", "https://example.com/*", "console.log(1);")
+        .unwrap();
+
+    assert_eq!(registry.iter().count(), 1);
+    let summary = registry.summaries();
+    assert_eq!(summary[0].name, "测试脚本");
+    assert_eq!(summary[0].matches, vec!["https://example.com/*"]);
+    assert!(summary[0].enabled);
+
+    let content = fs::read_to_string(registry.iter().next().unwrap().path()).unwrap();
+    assert!(content.contains("@name 测试脚本"));
+    assert!(content.contains("@match https://example.com/*"));
+    assert!(content.contains("console.log(1);"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn import_script_copies_file_and_registers() {
+    let dir = std::env::temp_dir().join(format!("wxreader-registry-imp-{}", std::process::id()));
+    let src_dir = std::env::temp_dir().join(format!("wxreader-registry-src-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+    let _ = fs::create_dir_all(&src_dir);
+
+    let script = concat!(
+        "// ==UserScript==\n",
+        "// @name 导入脚本\n",
+        "// @match https://a.com/*\n",
+        "// ==/UserScript==\n",
+        "console.log(2);\n"
+    );
+    let src = src_dir.join("imp.user.js");
+    fs::write(&src, script).unwrap();
+
+    let cfg = test_config(&dir);
+    let mut registry = ScriptRegistry::load(&cfg);
+    registry.import_script(&cfg.userscript, &src).unwrap();
+
+    assert_eq!(registry.iter().count(), 1);
+    let summary = registry.summaries();
+    assert_eq!(summary[0].name, "导入脚本");
+    assert_eq!(summary[0].matches, vec!["https://a.com/*"]);
+    assert!(dir.join("imp.user.js").exists());
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&src_dir);
+}

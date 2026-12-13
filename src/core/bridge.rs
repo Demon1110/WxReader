@@ -222,6 +222,18 @@ pub enum IpcMessage {
     GmScriptToggle { id: String, enabled: bool },
     /// 脚本管理面板：重新扫描脚本目录并刷新列表。
     GmScriptReload,
+    /// 脚本管理面板：总开关切换（启用/停用全部脚本）。
+    GmScriptGlobal { enabled: bool },
+    /// 脚本管理面板：新建脚本文件（名称、匹配 URL、正文）。
+    GmScriptAdd {
+        name: String,
+        url: String,
+        source: String,
+    },
+    /// 脚本管理面板：从本地文件导入脚本。
+    GmScriptImport,
+    /// 脚本管理面板：打开脚本运行日志所在目录。
+    GmScriptLog,
     /// 触发脚本经 `GM_registerMenuCommand` 注册的菜单命令。
     GmMenuTrigger { id: String },
     /// 第三方脚本发起跨域请求（`GM_xmlhttpRequest`）。

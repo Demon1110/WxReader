@@ -133,6 +133,76 @@ impl ScriptRegistry {
         self.persist();
     }
 
+    /// 新建脚本文件：写入 UserScript 头与正文，注册到内存并持久化状态。
+    pub fn add_script(
+        &mut self,
+        cfg: &UserscriptConfig,
+        name: &str,
+        url: &str,
+        source: &str,
+    ) -> Result<(), String> {
+        let name = name.trim().to_string();
+        let display = if name.is_empty() { "未命名脚本" } else { name.as_str() };
+        let match_url = url.trim().to_string();
+        let match_url = if match_url.is_empty() { "*://*/*".to_string() } else { match_url };
+
+        let file_stem = slugify(display);
+        let file_name = format!("{file_stem}.user.js");
+        let path = unique_path(&self.scripts_dir, &file_name);
+
+        let mut header = String::from("// ==UserScript==\n");
+        header.push_str(&format!("// @name {display}\n"));
+        header.push_str(&format!("// @match {match_url}\n"));
+        header.push_str("// @run-at document-end\n");
+        header.push_str("// ==/UserScript==\n");
+        let body = if source.trim().is_empty() {
+            "// 在此编写脚本逻辑\n".to_string()
+        } else {
+            source.to_string()
+        };
+        let content = format!("{header}{body}");
+
+        std::fs::write(&path, content).map_err(|e| format!("写入脚本文件失败: {e}"))?;
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("脚本文件名无效")?
+            .to_string();
+
+        let script = register_file(&path, &file_name, cfg, &RegistryState::default());
+        self.scripts.push(script);
+        self.persist();
+        Ok(())
+    }
+
+    /// 从本地文件导入脚本：复制到脚本目录（重名加序号），注册并持久化。
+    pub fn import_script(&mut self, cfg: &UserscriptConfig, src: &Path) -> Result<(), String> {
+        let ext = src
+            .extension()
+            .and_then(|e| e.to_str())
+            .ok_or("脚本文件缺少扩展名")?;
+        if ext != "user.js" && ext != "js" {
+            return Err("仅支持 .user.js / .js 脚本文件".to_string());
+        }
+        let file_name = src
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("脚本文件名无效")?
+            .to_string();
+        let dest = unique_path(&self.scripts_dir, &file_name);
+        std::fs::copy(src, &dest).map_err(|e| format!("复制脚本文件失败: {e}"))?;
+
+        let file_name = dest
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("脚本文件名无效")?
+            .to_string();
+        let script = register_file(&dest, &file_name, cfg, &RegistryState::default());
+        self.scripts.push(script);
+        self.persist();
+        Ok(())
+    }
+
     /// 重新扫描目录，保留已有启停状态。
     pub fn reload(&mut self, cfg: &AppConfig) {
         let previous: HashMap<String, bool> = self
@@ -180,6 +250,53 @@ impl ScriptRegistry {
         if let Ok(text) = serde_json::to_string_pretty(&state) {
             let _ = fs::write(state_path(&self.scripts_dir), text);
         }
+    }
+}
+
+/// 把展示名清洗为可用文件茎：保留字母数字与中文，其余替换为 `-`，合并连续分隔符。
+fn slugify(name: &str) -> String {
+    let mut out: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || ('\u{4e00}'..='\u{9fff}').contains(&c) {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    while out.contains("--") {
+        out = out.replace("--", "-");
+    }
+    let trimmed = out.trim_matches('-');
+    if trimmed.is_empty() {
+        "script".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// 在目录下为文件名取唯一路径；冲突时追加 `(n)` 序号。
+fn unique_path(dir: &Path, file_name: &str) -> PathBuf {
+    let candidate = dir.join(file_name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let stem = Path::new(file_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("script");
+    let ext = Path::new(file_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("js");
+    let mut n = 1;
+    loop {
+        let candidate = dir.join(format!("{stem} ({n}).{ext}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+        n += 1;
     }
 }
 
