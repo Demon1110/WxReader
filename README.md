@@ -61,7 +61,7 @@ Windows 为主目标平台，代码结构预留跨平台能力；非 Windows 下
 
 ## 配置文件
 
-配置目录：`dirs::config_dir()/WxReader`，包含两类文件：
+运行时数据目录：`dirs::data_local_dir()/WxReader`（Windows 下为 `C:\Users\<用户>\AppData\Local\WxReader`），配置与运行时数据均存放在此，不写入可执行文件运行目录。包含以下文件：
 
 ### 全局静态配置 `config.yaml`
 
@@ -79,6 +79,10 @@ Windows 为主目标平台，代码结构预留跨平台能力；非 Windows 下
 ### 运行时偏好 `WxReader.json`
 
 随使用改动、即时落盘的状态：窗口位置尺寸、最近访问页面、当前速度/步幅/语速、通知接口、定时设置等。键名与原 Python 版本保持一致，便于迁移旧配置。
+
+### 抓取正文 `captured_chapter.txt`
+
+章节接口拦截并解码出的当前章正文，调试落盘文件，同样位于运行时数据目录。
 
 ## 目录结构
 

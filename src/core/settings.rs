@@ -321,10 +321,14 @@ impl ReaderConfig {
 }
 
 impl AppConfig {
-    /// 配置文件所在目录（与用户偏好同目录）。
+    /// 运行时数据目录：存放配置文件、偏好与抓取正文，不写入可执行文件运行目录。
+    ///
+    /// Windows 下为 `%LOCALAPPDATA%\WxReader`（`C:\Users\<用户>\AppData\Local\WxReader`）；
+    /// 其他平台回退到用户目录下的 `.local/share/WxReader`，均不可用时退回到当前目录。
+    /// 后期便携（portable）模式可在此处改为优先使用可执行文件同级数据目录。
     pub fn config_dir() -> PathBuf {
-        let base = dirs::config_dir()
-            .or_else(|| dirs::home_dir().map(|h| h.join(".config")))
+        let base = dirs::data_local_dir()
+            .or_else(|| dirs::home_dir().map(|h| h.join(".local/share")))
             .unwrap_or_else(|| PathBuf::from("."));
         base.join("WxReader")
     }
