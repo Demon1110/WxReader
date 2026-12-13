@@ -3,3 +3,4 @@
 pub mod assets;
 pub mod reader;
 pub mod shell;
+pub mod userscript;

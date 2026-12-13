@@ -20,6 +20,7 @@ use crate::platform::tray;
 use crate::web::assets;
 use crate::web::reader::{self, ReaderView};
 use crate::web::shell;
+use crate::web::userscript::ScriptRegistry;
 
 /// 应用自定义事件。
 pub enum AppEvent {
@@ -65,6 +66,9 @@ struct App {
     pending_next: bool,
     /// 正在翻章过程中，忽略重复的到底事件，避免并发连跳。
     flipping: bool,
+    /// 第三方用户脚本注册表（油猴兼容运行时）。
+    #[allow(dead_code)]
+    scripts: ScriptRegistry,
     /// 托盘图标句柄；持有以避免被 drop 后图标移除。
     _tray: Option<tray_icon::TrayIcon>,
 }
@@ -153,6 +157,7 @@ pub fn run(settings: AppConfig) {
     let check_tick = settings.timing.check_tick_ms;
     let book_prefix = settings.reader.book_url_prefix.clone();
     let api_cfg = settings.api.clone();
+    let scripts = ScriptRegistry::load(&settings);
 
     let mut app = App {
         settings,
@@ -167,6 +172,7 @@ pub fn run(settings: AppConfig) {
         listening: false,
         pending_next: false,
         flipping: false,
+        scripts,
         _tray: tray,
     };
 

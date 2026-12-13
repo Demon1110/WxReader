@@ -49,6 +49,18 @@ api:
   # 监听端口。
   port: 8780
 
+userscript:
+  # 油猴兼容脚本运行时总开关。
+  enabled: true
+  # 脚本目录；留空使用配置目录下的 scripts。
+  scripts_dir: ""
+  # 是否允许无元数据头的纯 JS 脚本注入。
+  allow_bare_js: false
+  # 是否允许 @require / @resource 远程下载。
+  allow_remote_require: false
+  # 未声明 @grant 时默认开放的 GM 方法集。
+  default_grant: []
+
 reader:
   # 首页与阅读页地址前缀。
   home_url: "https://weread.qq.com/"

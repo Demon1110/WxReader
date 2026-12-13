@@ -112,6 +112,38 @@ pub struct ApiConfig {
     pub port: u16,
 }
 
+/// 内置油猴兼容脚本运行时配置。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserscriptConfig {
+    /// 脚本运行时总开关。
+    #[serde(default = "default_userscript_enabled")]
+    pub enabled: bool,
+    /// 脚本目录；留空使用配置目录下的 `scripts`。
+    #[serde(default)]
+    pub scripts_dir: String,
+    /// 是否允许无元数据的纯 JS 脚本注入。
+    #[serde(default)]
+    pub allow_bare_js: bool,
+    /// 是否允许 `@require` / `@resource` 远程下载。
+    #[serde(default)]
+    pub allow_remote_require: bool,
+    /// 未声明 `@grant` 时默认开放的 GM 方法集。
+    #[serde(default)]
+    pub default_grant: Vec<String>,
+}
+
+impl Default for UserscriptConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_userscript_enabled(),
+            scripts_dir: String::new(),
+            allow_bare_js: false,
+            allow_remote_require: false,
+            default_grant: Vec::new(),
+        }
+    }
+}
+
 /// 阅读行为参数与区间配置。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReaderConfig {    /// 首页地址。
@@ -155,6 +187,8 @@ pub struct AppConfig {
     pub reader: ReaderConfig,
     #[serde(default)]
     pub api: ApiConfig,
+    #[serde(default)]
+    pub userscript: UserscriptConfig,
 }
 
 // ---- 默认值（对齐重构前硬编码） ----
@@ -224,6 +258,9 @@ fn default_api_host() -> String {
 }
 fn default_api_port() -> u16 {
     8780
+}
+fn default_userscript_enabled() -> bool {
+    true
 }
 
 impl Default for RectCfg {
