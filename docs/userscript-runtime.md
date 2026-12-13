@@ -185,6 +185,7 @@ userscript:
 3. **跨域请求**（已落地）：`GM_xmlhttpRequest` 宿主实现（reqwest 阻塞请求、后台线程派发、结果经事件循环回垫片触发 onload/onerror）；`@resource` 本地/data URL 资源解析与读取。
 4. **管理界面与样例**（已落地）：设置面板「脚本管理」页签提供脚本列表、启停开关与重载；注册的菜单命令在面板内点击触发；随包示例脚本与开发指南见 `docs/userscript-dev.md`。
 5. **剪贴板与远程依赖**（已落地）：`GM_setClipboard` 经 Windows 原生 API 写入系统剪贴板；`@require` 本地路径直接加载，远程脚本在 `allow_remote_require` 开关放开后下载到脚本目录 `cache/` 并复用缓存，`@resource` 远程字节命中缓存后包成 data URL。
+6. **下载 / 通知 / SPA 重载**（已落地）：`GM_download` 宿主下载到 `downloads/`（支持 `saveAs` 选目录与成功/失败回调）；`GM_notification` 状态栏展示并记日志，支持点击与超时回调；垫片包装 history API 监听路由切换，宿主按新地址重新装配匹配脚本，已执行脚本不重复跑；`@require` 跨脚本去重共享，远程缓存 7 天 TTL；启动时把旧 Roaming 配置迁移到 Local 目录并备份。
 
 ### 已实现 GM 方法（对应 §8）
 
@@ -196,14 +197,16 @@ userscript:
 | 剪贴板 | `GM_setClipboard` | 已落地，Windows 原生 API 写系统剪贴板；非 Windows 预留 |
 | 信息 | `GM_info` | 已落地，脚本元数据 + 宿主标识 |
 | 网络 | `GM_xmlhttpRequest` | 已落地，支持 method/url/headers/data/timeout/responseType/onload/onerror |
+| 下载 | `GM_download` | 已落地，下载到 `downloads/`，支持 `saveAs` 选目录与 onload/onerror 回调 |
+| 通知 | `GM_notification` | 已落地，状态栏展示 + 日志，支持 onclick/ondone/timeout；系统级通知预留 |
 | 资源 | `GM_getResourceURL` / `GM_getResourceText` | 已落地，本地文件、data URL 与远程缓存；未命中缓存的远程回退原 URL |
 
 ## 13. 风险与待实测
 
 - **注入时机竞争**：`document-start` 能否稳定早于页面业务脚本执行，需在 WebView2 实测；过晚则拦截类脚本失效。
-- **GM API 完整度**：与 Tampermonkey 完整版存在差异（下载、Cookie、通知等受限），文档需明确支持边界。
-- **远程脚本安全面**：远程 `@require` / `@resource` 已落地本地缓存；暂无缓存 TTL、来源校验与完整性校验，放开开关前需在文档提示可信脚本。
-- **多脚本依赖**：`@require` 按各脚本声明顺序前置加载；跨脚本共享与循环依赖尚未处理。
+- **GM API 完整度**：下载、通知已落地；跨域 Cookie（`GM_cookie`）仍未支持，垫片仅可读当前页同源 `document.cookie`。
+- **远程脚本安全面**：远程 `@require` / `@resource` 落地本地缓存与 7 天 TTL；暂无来源校验与完整性校验，放开开关前需在文档提示可信脚本。
+- **多脚本依赖**：`@require` 跨脚本去重共享，同一依赖只前置一次；循环依赖尚未检测处理。
 - **选择器漂移**：第三方脚本自身维护页面选择器；宿主侧不绑定阅读页内部类名。
 
 ## 14. 待确认决策点（含推荐默认）

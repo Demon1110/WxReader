@@ -155,6 +155,44 @@ GM.GM_xmlhttpRequest({
 var tip = GM.getResourceText('tipText');
 ```
 
+### 5.8 下载
+
+| 方法 | 签名 | 说明 |
+|---|---|---|
+| `GM.download` | `(details: object) => { abort: Function }` | 宿主下载远程资源到本地；`saveAs` 弹目录选择器 |
+
+`details` 字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `url` | string | 资源地址（必填） |
+| `name` | string | 建议文件名；留空按 URL 末段推断，冲突自动加序号 |
+| `headers` | object | 自定义请求头 |
+| `saveAs` | boolean | 是否弹出目录选择器让用户选择保存位置 |
+| `onload` | `(resp: object) => void` | 下载成功回调，含 `filename / size / status` |
+| `onerror` | `(err: object) => void` | 失败回调 |
+
+下载默认落到配置目录 `downloads/`；`User-Agent` 由配置 `userscript.user_agent` 提供。
+
+### 5.9 通知
+
+| 方法 | 签名 | 说明 |
+|---|---|---|
+| `GM.notification` | `(details: object) => NotificationHandle` | 在状态栏展示通知并记日志，支持点击与超时回调 |
+
+`details` 字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `title` | string | 通知标题；缺省用脚本名 |
+| `text` | string | 通知正文 |
+| `image` | string | 通知图标地址（第一版不渲染） |
+| `timeout` | number | 自动关闭毫秒数；0 不自动关闭 |
+| `onclick` | `() => void` | 点击通知回调 |
+| `ondone` | `() => void` | 通知关闭回调 |
+
+返回句柄含 `id / onclick() / ondone()`；系统级原生通知暂未接入。
+
 ## 6. 执行隔离与错误处理
 
 - 每个脚本以独立 IIFE 包装，顶层变量互不泄漏。
@@ -163,11 +201,11 @@ var tip = GM.getResourceText('tipText');
 
 ## 7. 当前限制与未支持项
 
-- 远程 `@require` / `@resource` 下载受 `userscript.allow_remote_require` 开关控制（默认关）；下载内容缓存到脚本目录 `cache/`，命中即复用，网络失败回退旧缓存。暂无缓存 TTL、来源校验与完整性校验。
-- 未支持 `GM_download`、`GM_notification`、Cookie 访问等方法。
-- 单页应用跳转后，已注入脚本不会自动重新装配。
-- 多脚本 `@require` 依赖按各脚本声明顺序前置加载；跨脚本共享与循环依赖尚未处理。
-- 非 Windows 平台剪贴板写入预留未实现。
+- 远程 `@require` / `@resource` 下载受 `userscript.allow_remote_require` 开关控制（默认关）；内容缓存到脚本目录 `cache/`，有效期 7 天，过期重新下载，失败回退旧缓存。暂无来源校验与完整性校验。
+- `GM_download`、`GM_notification` 已支持；SPA 路由切换后会按新地址自动重新装配匹配脚本，已执行脚本不重复跑。
+- 多脚本 `@require` 跨脚本去重共享：同一依赖只前置一次；循环依赖尚未检测处理。
+- 未支持跨域 Cookie 访问（`GM_cookie`）；垫片仅可经 `document.cookie` 读取当前页同源 Cookie。
+- 非 Windows 平台剪贴板写入与系统提示音预留未实现。
 
 ## 8. 示例脚本解读
 
