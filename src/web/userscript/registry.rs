@@ -79,6 +79,7 @@ impl ScriptRegistry {
         }
         let dir = scripts_dir(&cfg.userscript);
         let _ = fs::create_dir_all(&dir);
+        ensure_sample_script(&dir);
         let state = read_state(&dir);
 
         let mut scripts = Vec::new();
@@ -171,6 +172,46 @@ impl ScriptRegistry {
 
         let script = register_file(&path, &file_name, cfg, &RegistryState::default());
         self.scripts.push(script);
+        self.persist();
+        Ok(())
+    }
+
+    /// 更新已有脚本：重写元数据头与正文，保留原文件路径与启停状态。
+    pub fn update_script(
+        &mut self,
+        cfg: &UserscriptConfig,
+        id: &str,
+        name: &str,
+        url: &str,
+        source: &str,
+    ) -> Result<(), String> {
+        let Some(script) = self.scripts.iter_mut().find(|s| s.id == id) else {
+            return Err("脚本不存在或已被删除".to_string());
+        };
+
+        let display = name.trim();
+        let display = if display.is_empty() { script.file_name.as_str() } else { display };
+        let match_url = url.trim();
+        let match_url = if match_url.is_empty() { "*://*/*" } else { match_url };
+
+        let mut header = String::from("// ==UserScript==\n");
+        header.push_str(&format!("// @name {display}\n"));
+        header.push_str(&format!("// @match {match_url}\n"));
+        header.push_str("// @run-at document-end\n");
+        header.push_str("// ==/UserScript==\n");
+        let body = if source.trim().is_empty() {
+            "// 在此编写脚本逻辑\n".to_string()
+        } else {
+            source.to_string()
+        };
+        let content = format!("{header}{body}");
+
+        std::fs::write(&script.path, content).map_err(|e| format!("写入脚本文件失败: {e}"))?;
+
+        let enabled = script.enabled;
+        let refreshed = register_file(&script.path, &script.file_name, cfg, &RegistryState::default());
+        *script = refreshed;
+        script.enabled = enabled;
         self.persist();
         Ok(())
     }
@@ -352,6 +393,60 @@ fn register_file(
     }
 }
 
+/// 首次启动（脚本目录下无任何 `.user.js`）时，把内嵌示例脚本拷贝到脚本目录。
+fn ensure_sample_script(dir: &Path) {
+    let has_script = fs::read_dir(dir)
+        .ok()
+        .map(|entries| {
+            entries.flatten().any(|e| {
+                e.path()
+                    .is_file()
+                    && e.path()
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|n| n.ends_with(".user.js"))
+                        .unwrap_or(false)
+            })
+        })
+        .unwrap_or(false);
+    if has_script {
+        return;
+    }
+    let sample = crate::web::assets::read_text("userscript/demo-reading-helper.user.js");
+    if sample.is_empty() {
+        return;
+    }
+    let _ = fs::write(dir.join("demo-reading-helper.user.js"), sample);
+}
+
+/// 去掉 UserScript 元数据头块，返回脚本正文（供编辑弹框回填）。
+fn strip_header(source: &str) -> String {
+    let lines: Vec<&str> = source.lines().collect();
+    let mut start: Option<usize> = None;
+    let mut end: Option<usize> = None;
+    for (i, line) in lines.iter().enumerate() {
+        match line.trim() {
+            "// ==UserScript==" => start = Some(i),
+            "// ==/UserScript==" => {
+                end = Some(i);
+                break;
+            }
+            _ => {}
+        }
+    }
+    match (start, end) {
+        (Some(s), Some(e)) => lines[..s]
+            .iter()
+            .chain(lines[e + 1..].iter())
+            .copied()
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim_matches('\n')
+            .to_string(),
+        _ => source.trim().to_string(),
+    }
+}
+
 /// 解析脚本目录：配置优先，否则配置目录下 `scripts`。
 fn scripts_dir(cfg: &UserscriptConfig) -> PathBuf {
     if !cfg.scripts_dir.trim().is_empty() {
@@ -372,7 +467,7 @@ fn read_state(dir: &Path) -> RegistryState {
         .unwrap_or_default()
 }
 
-/// 脚本管理面板展示用摘要（不含脚本正文与内部路径）。
+/// 脚本管理面板展示用摘要（含脚本正文，供编辑弹框回填）。
 #[derive(Debug, Clone, Serialize)]
 pub struct ScriptSummary {
     /// 稳定标识。
@@ -385,6 +480,8 @@ pub struct ScriptSummary {
     pub matches: Vec<String>,
     /// 是否启用。
     pub enabled: bool,
+    /// 脚本正文。
+    pub source: String,
     /// 不可用原因；`None` 表示正常。
     pub error: Option<String>,
 }
@@ -400,12 +497,14 @@ impl ScriptRegistry {
                     .as_ref()
                     .map(|m| (m.name.clone(), m.namespace.clone(), m.matches.clone()))
                     .unwrap_or_else(|| (s.file_name.clone(), String::new(), Vec::new()));
+                let source = strip_header(&fs::read_to_string(&s.path).unwrap_or_default());
                 ScriptSummary {
                     id: s.id.clone(),
                     name,
                     namespace,
                     matches,
                     enabled: s.enabled,
+                    source,
                     error: s.error.clone(),
                 }
             })

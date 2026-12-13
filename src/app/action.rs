@@ -466,6 +466,24 @@ impl App {
         self.refresh_script_panel();
     }
 
+    /// 更新已有脚本；失败原因回显到状态栏。
+    pub(crate) fn update_script(&mut self, id: &str, name: &str, url: &str, source: &str) {
+        match self
+            .scripts
+            .update_script(&self.settings.userscript, id, name, url, source)
+        {
+            Ok(_) => {
+                crate::core::log::info(&format!("已更新脚本: {name}"));
+                self.status_text = format!("已更新脚本: {name}");
+            }
+            Err(e) => {
+                crate::core::log::error(&format!("更新脚本失败: {e}"));
+                self.status_text = format!("更新失败: {e}");
+            }
+        }
+        self.refresh_script_panel();
+    }
+
     /// 从本地文件导入脚本；失败原因回显到状态栏。
     pub(crate) fn import_script(&mut self) {
         let dialog = rfd::FileDialog::new().add_filter("用户脚本", &["user.js", "js"]);

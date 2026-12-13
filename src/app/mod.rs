@@ -415,6 +415,9 @@ impl App {
             IpcMessage::GmScriptAdd { name, url, source } => {
                 self.add_script(&name, &url, &source)
             }
+            IpcMessage::GmScriptUpdate { id, name, url, source } => {
+                self.update_script(&id, &name, &url, &source)
+            }
             IpcMessage::GmScriptImport => self.import_script(),
             IpcMessage::GmScriptLog => self.open_script_log(),
             IpcMessage::GmScriptDoc => self.open_script_doc(),

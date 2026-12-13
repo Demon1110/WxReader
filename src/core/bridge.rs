@@ -230,6 +230,13 @@ pub enum IpcMessage {
         url: String,
         source: String,
     },
+    /// 脚本管理面板：更新已有脚本（标识、名称、匹配 URL、正文）。
+    GmScriptUpdate {
+        id: String,
+        name: String,
+        url: String,
+        source: String,
+    },
     /// 脚本管理面板：从本地文件导入脚本。
     GmScriptImport,
     /// 脚本管理面板：打开脚本运行日志所在目录。

@@ -79,6 +79,12 @@ fn summaries_expose_name_match_and_enabled() {
 fn add_script_writes_file_and_registers() {
     let dir = std::env::temp_dir().join(format!("wxreader-registry-add-{}", std::process::id()));
     let _ = fs::create_dir_all(&dir);
+    // 预置占位脚本，避免触发首次启动的示例脚本落地。
+    fs::write(
+        dir.join("placeholder.user.js"),
+        "// ==UserScript==\n// @name 占位\n// @match https://x.com/*\n// ==/UserScript==\n",
+    )
+    .unwrap();
 
     let cfg = test_config(&dir);
     let mut registry = ScriptRegistry::load(&cfg);
@@ -87,13 +93,13 @@ fn add_script_writes_file_and_registers() {
         .add_script(&cfg.userscript, "测试脚本", "https://example.com/*", "console.log(1);")
         .unwrap();
 
-    assert_eq!(registry.iter().count(), 1);
+    assert_eq!(registry.iter().count(), 2);
     let summary = registry.summaries();
-    assert_eq!(summary[0].name, "测试脚本");
-    assert_eq!(summary[0].matches, vec!["https://example.com/*"]);
-    assert!(summary[0].enabled);
+    let added = summary.iter().find(|s| s.name == "测试脚本").unwrap();
+    assert_eq!(added.matches, vec!["https://example.com/*"]);
+    assert!(added.enabled);
 
-    let content = fs::read_to_string(registry.iter().next().unwrap().path()).unwrap();
+    let content = fs::read_to_string(registry.iter().find(|s| s.id == added.id).unwrap().path()).unwrap();
     assert!(content.contains("@name 测试脚本"));
     assert!(content.contains("@match https://example.com/*"));
     assert!(content.contains("console.log(1);"));
@@ -107,6 +113,12 @@ fn import_script_copies_file_and_registers() {
     let src_dir = std::env::temp_dir().join(format!("wxreader-registry-src-{}", std::process::id()));
     let _ = fs::create_dir_all(&dir);
     let _ = fs::create_dir_all(&src_dir);
+    // 预置占位脚本，避免触发首次启动的示例脚本落地。
+    fs::write(
+        dir.join("placeholder.user.js"),
+        "// ==UserScript==\n// @name 占位\n// @match https://x.com/*\n// ==/UserScript==\n",
+    )
+    .unwrap();
 
     let script = concat!(
         "// ==UserScript==\n",
@@ -122,12 +134,54 @@ fn import_script_copies_file_and_registers() {
     let mut registry = ScriptRegistry::load(&cfg);
     registry.import_script(&cfg.userscript, &src).unwrap();
 
-    assert_eq!(registry.iter().count(), 1);
+    assert_eq!(registry.iter().count(), 2);
     let summary = registry.summaries();
-    assert_eq!(summary[0].name, "导入脚本");
-    assert_eq!(summary[0].matches, vec!["https://a.com/*"]);
+    let imported = summary.iter().find(|s| s.name == "导入脚本").unwrap();
+    assert_eq!(imported.matches, vec!["https://a.com/*"]);
     assert!(dir.join("imp.user.js").exists());
 
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(&src_dir);
+}
+
+#[test]
+fn update_script_overwrites_content_and_keeps_state() {
+    let dir = std::env::temp_dir().join(format!("wxreader-registry-upd-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+    fs::write(
+        dir.join("placeholder.user.js"),
+        "// ==UserScript==\n// @name 占位\n// @match https://x.com/*\n// ==/UserScript==\n",
+    )
+    .unwrap();
+
+    let cfg = test_config(&dir);
+    let mut registry = ScriptRegistry::load(&cfg);
+    let id = registry.iter().next().unwrap().id().to_string();
+    registry.set_enabled(&id, false);
+
+    registry
+        .update_script(&cfg.userscript, &id, "改名脚本", "https://a.com/*", "console.log(9);")
+        .unwrap();
+
+    let summary = registry.summaries();
+    let updated = summary.iter().find(|s| s.name == "改名脚本").unwrap();
+    assert_eq!(updated.matches, vec!["https://a.com/*"]);
+    assert_eq!(updated.source, "console.log(9);");
+    assert!(!updated.enabled);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn empty_dir_boots_sample_script() {
+    let dir = std::env::temp_dir().join(format!("wxreader-registry-sample-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+
+    let cfg = test_config(&dir);
+    let registry = ScriptRegistry::load(&cfg);
+
+    assert_eq!(registry.iter().count(), 1);
+    assert_eq!(registry.summaries()[0].name, "阅读助手示例");
+
+    let _ = fs::remove_dir_all(&dir);
 }

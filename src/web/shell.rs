@@ -431,7 +431,7 @@ fn settings_panel_html() -> String {
         <div class="script-modal">
           <div class="script-modal-head">
             <div class="script-modal-title">
-              <span class="script-modal-name">编辑脚本</span>
+              <span class="script-modal-name" id="script-modal-title">编辑脚本</span>
               <a class="script-modal-doc" id="script-doc">使用文档</a>
             </div>
             <button type="button" class="script-modal-close" id="script-close" aria-label="关闭">×</button>
@@ -621,6 +621,7 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
     position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.35);
     display: flex; align-items: center; justify-content: center; padding: 24px;
   }}
+  .script-modal-mask[hidden] {{ display: none; }}
   .script-modal {{
     background: #fff; border-radius: 12px; width: 100%; max-width: 560px;
     max-height: 86vh; display: flex; flex-direction: column;
@@ -750,6 +751,9 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
       scripts.forEach(function (s) {{
         var row = document.createElement('div');
         row.className = 'script-row';
+        row.style.cursor = 'pointer';
+        row.title = '双击编辑';
+        row.ondblclick = function () {{ openEditModal(s); }};
 
         var name = document.createElement('div');
         name.className = 'col-name';
@@ -833,19 +837,32 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
   var logBtn = document.getElementById('scripts-log');
   if (logBtn) logBtn.onclick = function () {{ ipc({{ cmd: 'gm_script_log' }}); }};
 
-  // 新建脚本弹框
+  // 脚本编辑弹框（新建 / 编辑复用）
   var modal = document.getElementById('scripts-modal');
-  function openScriptModal() {{
+  var editingId = null;
+
+  function openAddModal() {{
+    editingId = null;
+    document.getElementById('script-modal-title').textContent = '新建脚本';
     document.getElementById('script-name').value = '';
     document.getElementById('script-url').value = '';
     document.getElementById('script-source').value = PAYLOAD.script_sample || '';
     modal.hidden = false;
     document.getElementById('script-name').focus();
   }}
+  function openEditModal(s) {{
+    editingId = s.id;
+    document.getElementById('script-modal-title').textContent = '编辑脚本';
+    document.getElementById('script-name').value = s.name || '';
+    document.getElementById('script-url').value = (s.matches || [])[0] || '';
+    document.getElementById('script-source').value = s.source || '';
+    modal.hidden = false;
+    document.getElementById('script-name').focus();
+  }}
   function closeScriptModal() {{ modal.hidden = true; }}
 
   var addBtn = document.getElementById('scripts-add');
-  if (addBtn) addBtn.onclick = openScriptModal;
+  if (addBtn) addBtn.onclick = openAddModal;
   var cancelBtn = document.getElementById('script-cancel');
   if (cancelBtn) cancelBtn.onclick = closeScriptModal;
   var closeBtn = document.getElementById('script-close');
@@ -856,12 +873,16 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
 
   var saveBtn = document.getElementById('script-save');
   if (saveBtn) saveBtn.onclick = function () {{
-    ipc({{
-      cmd: 'gm_script_add',
+    var payload = {{
       name: document.getElementById('script-name').value,
       url: document.getElementById('script-url').value,
       source: document.getElementById('script-source').value
-    }});
+    }};
+    if (editingId) {{
+      ipc(Object.assign({{ cmd: 'gm_script_update', id: editingId }}, payload));
+    }} else {{
+      ipc(Object.assign({{ cmd: 'gm_script_add' }}, payload));
+    }}
     closeScriptModal();
   }};
 
