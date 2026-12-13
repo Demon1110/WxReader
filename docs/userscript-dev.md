@@ -5,9 +5,13 @@
 ## 1. 脚本放置与启用
 
 - **脚本目录**：`<数据目录>/scripts/`，Windows 下为 `%LOCALAPPDATA%\WxReader\scripts\`。
-- **文件命名**：以 `.user.js` 结尾（如 `demo-reading-helper.user.js`）。
-- **启用 / 停用**：打开「设置 → 脚本管理」面板，列表中每个脚本带启停开关；改动目录或新增脚本后点击「重载脚本」重新扫描。
-- **状态持久化**：启停状态写入 `scripts/registry.json`，重启应用后保持。
+- **文件命名**：以 `.user.js` 结尾（如 `demo-reading-helper.user.js`）；配置 `allow_bare_js` 放开后也接受 `.js`。
+- **脚本管理面板**：打开「设置 → 脚本管理」，表格按 **名称 / 启用 / URL** 列出脚本，每行带独立启停开关。
+  - **总开关**：面板顶部「启用脚本工具」胶囊开关，关闭后运行时不装配任何脚本（对应配置 `userscript.enabled`）。
+  - **添加**：点「+ 添加」填写名称、匹配 URL 与脚本正文，保存后生成带元数据头（`@name / @match / @run-at`）的 `.user.js` 落到脚本目录并默认启用。
+  - **导入**：点「导入」选择本地 `.user.js` / `.js` 文件，复制进脚本目录后注册；重名自动追加序号。
+  - **日志**：点「日志」在系统文件管理器打开运行日志所在目录。
+- **状态持久化**：单条启停状态写入 `scripts/registry.json`，总开关写入配置文件，重启应用后保持。
 - **裸脚本**：缺少 `UserScript` 元数据头的脚本默认不执行；可在配置 `userscript.allow_bare_js` 放开（安全保守，默认关）。
 
 随包示例见 `resources/userscript/demo-reading-helper.user.js`。
