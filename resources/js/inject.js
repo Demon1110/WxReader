@@ -325,11 +325,8 @@ function captureTextEntry(text, ctx, x, y) {
     Capture.entries.push({ t, x: docX, y: docY });
 }
 
-/** 包裹 2D 上下文的文字绘制方法，在文字上屏前截获明文。 */
-function installCanvasCapture() {
-    if (Capture.installed) return;
-    Capture.installed = true;
-    const proto = CanvasRenderingContext2D.prototype;
+/** 包裹某类 2D 上下文的文字绘制方法，在文字上屏前截获明文。 */
+function wrapContextProto(proto) {
     const origFillText = proto.fillText;
     const origStrokeText = proto.strokeText;
     proto.fillText = function (text, x, y) {
@@ -340,6 +337,16 @@ function installCanvasCapture() {
         captureTextEntry(text, this, x, y);
         return origStrokeText.apply(this, arguments);
     };
+}
+
+/** 包裹普通与离屏 2D 上下文；需在页面业务脚本创建上下文之前安装。 */
+function installCanvasCapture() {
+    if (Capture.installed) return;
+    Capture.installed = true;
+    wrapContextProto(CanvasRenderingContext2D.prototype);
+    if (typeof OffscreenCanvasRenderingContext2D !== 'undefined') {
+        wrapContextProto(OffscreenCanvasRenderingContext2D.prototype);
+    }
 }
 
 /** 清洗单段文本：去除零宽字符与多余空白。 */
@@ -499,8 +506,10 @@ function captureChapterText() {
     });
 }
 
+// 必须在页面业务脚本绘制离屏段之前安装拦截；onload 再挂滚动/选中监听。
+installCanvasCapture();
+
 window.onload = function () {
-    installCanvasCapture();
     watchScroll();
     watchSelection();
 }
