@@ -8,6 +8,7 @@ pub mod matcher;
 pub mod registry;
 pub mod remote;
 pub mod resource;
+pub mod download;
 pub mod runtime;
 pub mod store;
 pub mod xhr;

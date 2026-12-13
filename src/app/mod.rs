@@ -24,7 +24,8 @@ use crate::web::reader::{self, ReaderView};
 use crate::web::shell;
 use crate::web::userscript::{runtime, xhr, ScriptRegistry, ScriptStore};
 use crate::web::userscript::xhr::GmXhrRequest;
-use crate::core::bridge::GmXhrOutcome;
+use crate::web::userscript::download::{self, GmDownloadRequest};
+use crate::core::bridge::{GmXhrOutcome, GmDownloadOutcome};
 
 /// 应用自定义事件。
 pub enum AppEvent {
@@ -48,6 +49,8 @@ pub enum AppEvent {
     TriggerAction(ActionKind),
     /// 跨域请求结果回调解。
     GmXhrDone { id: String, outcome: GmXhrOutcome },
+    /// 下载结果回调解。
+    GmDownloadDone { id: String, outcome: GmDownloadOutcome },
 }
 
 /// 应用状态与句柄集合。
@@ -146,7 +149,11 @@ pub fn run(settings: AppConfig) {
     let scripts = ScriptRegistry::load(&settings);
     crate::core::log::info(&format!("加载用户脚本 {} 个", scripts.iter().count()));
     let store = ScriptStore::new(scripts.scripts_dir().to_path_buf());
-    let userscript_js = runtime::assemble(&scripts, &store, &settings, &start_url);
+    let userscript_js = format!(
+        "{}\n{}",
+        runtime::shim(),
+        runtime::assemble(&scripts, &store, &settings, &start_url)
+    );
     let init_script = format!("{}\n{}", reader::initialization_script(), userscript_js);
 
     let reader_proxy = proxy.clone();
@@ -274,6 +281,13 @@ impl App {
                 let js = format!("if (window.__wxXhr) {{ window.__wxXhr.resolve({key}, {payload}); }}");
                 self.reader.eval(&js);
             }
+            Event::UserEvent(AppEvent::GmDownloadDone { id, outcome }) => {
+                let key = serde_json::json!(id);
+                let payload =
+                    serde_json::to_string(&outcome).unwrap_or_else(|_| "null".to_string());
+                let js = format!("if (window.__wxDownload) {{ window.__wxDownload.resolve({key}, {payload}); }}");
+                self.reader.eval(&js);
+            }
             Event::WindowEvent {
                 event: WindowEvent::Resized(_),
                 ..
@@ -367,6 +381,16 @@ impl App {
                 }
                 _ => {}
             },
+            IpcMessage::GmNotification { id, title, text, image: _ } => {
+                let summary = if text.is_empty() { title.clone() } else { format!("{title}: {text}") };
+                crate::core::log::info(&format!("[脚本通知 {id}] {summary}"));
+                self.status_text = summary;
+                self.refresh_shell();
+            }
+            IpcMessage::GmNavChanged { url } => {
+                crate::core::log::info(&format!("SPA 路由切换，重新装配脚本: {url}"));
+                self.reassemble_scripts();
+            }
             IpcMessage::GmError { script, message } => {
                 crate::core::log::error(&format!("[脚本 {script}] {message}"));
                 self.status_text = format!("[脚本 {script}] {}", message);
@@ -414,6 +438,35 @@ impl App {
                         }
                     }
                     let _ = proxy.send_event(AppEvent::GmXhrDone {
+                        id: req.id.clone(),
+                        outcome,
+                    });
+                });
+            }
+            IpcMessage::GmDownload { id, url, name, headers, save_as } => {
+                let req = Box::new(GmDownloadRequest {
+                    id,
+                    url,
+                    name,
+                    headers,
+                    save_as,
+                    user_agent: self.settings.userscript.user_agent.clone(),
+                });
+                let proxy = self.proxy.clone();
+                std::thread::spawn(move || {
+                    let outcome = download::download(&req);
+                    match &outcome {
+                        GmDownloadOutcome::Err { error } => {
+                            crate::core::log::error(&format!("[下载 {}] {}", req.id, error))
+                        }
+                        GmDownloadOutcome::Ok(resp) => {
+                            crate::core::log::info(&format!(
+                                "[下载 {}] {} ({} 字节)",
+                                req.id, resp.filename, resp.size
+                            ))
+                        }
+                    }
+                    let _ = proxy.send_event(AppEvent::GmDownloadDone {
                         id: req.id.clone(),
                         outcome,
                     });

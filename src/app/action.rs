@@ -12,6 +12,7 @@ use crate::core::config::Preferences;
 use crate::core::i18n::text;
 use crate::core::notify;
 use crate::web::shell;
+use crate::web::userscript::runtime;
 
 impl App {
     /// 工具栏/快捷键动作分发，对齐原 `WindowView` 各 `onToolbar*`。
@@ -339,6 +340,15 @@ impl App {
             "if (window.__wxMenu && window.__wxMenu[{key}]) {{ window.__wxMenu[{key}].fn(); }}"
         );
         self.reader.eval(&js);
+    }
+
+    /// SPA 路由切换后按当前页面重新装配匹配脚本；已执行脚本由垫片去重不重复跑。
+    pub(crate) fn reassemble_scripts(&mut self) {
+        let url = self.reader.url();
+        let js = runtime::assemble(&self.scripts, &self.store, &self.settings, &url);
+        if !js.is_empty() {
+            self.reader.eval(&js);
+        }
     }
 
     /// 重载脚本后，把最新脚本列表与菜单命令回填到脚本管理面板。

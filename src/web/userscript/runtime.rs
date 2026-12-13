@@ -4,6 +4,7 @@
 //! GM 方法经垫片转发到宿主 IPC；脚本执行异常被捕获并上报，不影响内置功能。
 
 use serde_json::json;
+use std::collections::HashSet;
 use std::path::Path;
 
 use crate::core::settings::AppConfig;
@@ -28,6 +29,9 @@ pub fn assemble(registry: &ScriptRegistry, store: &ScriptStore, cfg: &AppConfig,
     let scripts_dir = registry.scripts_dir().to_path_buf();
     let ua = cfg.userscript.user_agent.clone();
 
+    // 跨脚本共享的 `@require` 依赖：同一地址只下载/前置一次。
+    let mut loaded: HashSet<String> = HashSet::new();
+
     let metas: Vec<serde_json::Value> = registry
         .enabled_for(url)
         .iter()
@@ -39,8 +43,12 @@ pub fn assemble(registry: &ScriptRegistry, store: &ScriptStore, cfg: &AppConfig,
             let mut dep_codes: Vec<String> = Vec::new();
             let mut requires: Vec<serde_json::Value> = Vec::new();
             for req in &m.requires {
+                if loaded.contains(req) {
+                    continue;
+                }
                 match load_require(req, allow, &scripts_dir, dir, &ua) {
                     Some(code) => {
+                        loaded.insert(req.clone());
                         requires.push(json!({ "url": req, "code": code }));
                         dep_codes.push(code);
                     }
@@ -81,7 +89,12 @@ pub fn assemble(registry: &ScriptRegistry, store: &ScriptStore, cfg: &AppConfig,
     }
     let metas_json = serde_json::to_string(&metas).unwrap_or_else(|_| "[]".to_string());
 
-    format!("{}\nvar __wxScripts = {};", SHIM, metas_json)
+    format!("var __wxScripts = {};\n__wxBoot(__wxScripts);", metas_json)
+}
+
+/// 垫片首段：回调表、GM 工厂、执行调度与路由监听；仅在页面初始化注入一次。
+pub fn shim() -> String {
+    SHIM.to_string()
 }
 
 /// 读取 `@require` 依赖脚本：远程地址走下载缓存，本地路径相对脚本目录解析。
@@ -144,14 +157,36 @@ const SHIM: &str = r#"(function () {
     resolve: function (id, outcome) {
       var d = __wxXhrCb[id];
       if (!d) return;
-      if (outcome.ok !== undefined) {
-        if (d.onload) d.onload(outcome.ok);
-      } else if (d.onerror) {
-        d.onerror(outcome.err || { error: 'unknown' });
+      if (outcome.Ok) {
+        if (d.onload) d.onload(outcome.Ok);
+      } else if (outcome.Err) {
+        if (d.onerror) d.onerror(outcome.Err);
       }
       delete __wxXhrCb[id];
     }
   };
+
+  var __wxDownloadCb = {};
+  var __dlSeq = 0;
+  window.__wxDownload = {
+    resolve: function (id, outcome) {
+      var d = __wxDownloadCb[id];
+      if (!d) return;
+      if (outcome.Ok) {
+        if (d.onload) d.onload(outcome.Ok);
+      } else if (outcome.Err) {
+        if (d.onerror) d.onerror(outcome.Err);
+      }
+      delete __wxDownloadCb[id];
+    }
+  };
+
+  var __wxNtf = {};
+  var __ntfSeq = 0;
+  window.__wxNtf = __wxNtf;
+
+  // 已执行脚本 ID 集合：SPA 路由切换后重装配时跳过已跑脚本。
+  var __wxRan = {};
 
   function __resource(meta, name) {
     var list = meta.resources || [];
@@ -230,6 +265,21 @@ const SHIM: &str = r#"(function () {
           abort: function () { __send({ cmd: 'gm_xhr_abort', id: id }); }
         };
       },
+      download: function (details) {
+        var id = meta.id + '::dl-' + (++__dlSeq);
+        __wxDownloadCb[id] = details;
+        __send({
+          cmd: 'gm_download',
+          id: id,
+          url: details.url,
+          name: details.name || '',
+          headers: details.headers || {},
+          saveAs: !!details.saveAs
+        });
+        return {
+          abort: function () { /* 下载阻塞执行，中止预留 */ }
+        };
+      },
       getResourceURL: function (name) {
         var r = __resource(meta, name);
         return r ? r.dataUrl : '';
@@ -239,6 +289,38 @@ const SHIM: &str = r#"(function () {
         if (!r) return '';
         if (r.url.indexOf('data:') === 0) return __dataUrlText(r.url);
         return r.text || '';
+      },
+      notification: function (details) {
+        details = details || {};
+        var id = meta.id + '::ntf-' + (++__ntfSeq);
+        var title = details.title || meta.name;
+        var text = details.text || '';
+        var image = details.image || '';
+        var timeout = Number(details.timeout) || 0;
+        __wxNtf[id] = { details: details, timer: null };
+        __send({
+          cmd: 'gm_notification',
+          id: id,
+          title: String(title),
+          text: String(text),
+          image: String(image)
+        });
+        var done = function (clicked) {
+          var entry = __wxNtf[id];
+          if (!entry) return;
+          if (entry.timer) clearTimeout(entry.timer);
+          delete __wxNtf[id];
+          if (clicked && details.onclick) details.onclick();
+          if (details.ondone) details.ondone();
+        };
+        if (timeout > 0) {
+          __wxNtf[id].timer = setTimeout(function () { done(false); }, timeout);
+        }
+        return {
+          id: id,
+          onclick: function () { done(true); },
+          ondone: function () { done(false); }
+        };
       },
       info: {
         name: meta.name,
@@ -252,6 +334,8 @@ const SHIM: &str = r#"(function () {
   }
 
   function __run(meta) {
+    if (__wxRan[meta.id]) return;
+    __wxRan[meta.id] = true;
     var store = meta.store || {};
     var GM = __gmFor(meta, store);
     var GM_info = GM.info;
@@ -279,7 +363,33 @@ const SHIM: &str = r#"(function () {
     }
   }
 
-  __wxScripts.forEach(__run);
+  window.__wxBoot = function (metas) {
+    (metas || []).forEach(__run);
+  };
+
+  // SPA 路由切换：包装 history API 并监听 popstate/hashchange，
+  // URL 变化后通知宿主按新地址重新装配匹配脚本。
+  var __wxLastUrl = location.href;
+  function __wxNotifyNav() {
+    if (location.href !== __wxLastUrl) {
+      __wxLastUrl = location.href;
+      __send({ cmd: 'gm_nav_changed', url: location.href });
+    }
+  }
+  var __wxPushState = history.pushState;
+  history.pushState = function () {
+    var r = __wxPushState.apply(this, arguments);
+    __wxNotifyNav();
+    return r;
+  };
+  var __wxReplaceState = history.replaceState;
+  history.replaceState = function () {
+    var r = __wxReplaceState.apply(this, arguments);
+    __wxNotifyNav();
+    return r;
+  };
+  window.addEventListener('popstate', __wxNotifyNav);
+  window.addEventListener('hashchange', __wxNotifyNav);
 })();
 "#;
 

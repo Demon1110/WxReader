@@ -236,6 +236,25 @@ pub enum IpcMessage {
         response_type: String,
         anonymous: bool,
     },
+    /// 第三方脚本发起资源下载（`GM_download`）。
+    GmDownload {
+        /// 请求 ID，用于关联回调。
+        id: String,
+        url: String,
+        name: String,
+        headers: HashMap<String, String>,
+        save_as: bool,
+    },
+    /// 第三方脚本弹出通知（`GM_notification`）。
+    GmNotification {
+        /// 通知 ID，关联垫片回调表。
+        id: String,
+        title: String,
+        text: String,
+        image: String,
+    },
+    /// SPA 路由切换：通知宿主按新地址重新装配匹配脚本。
+    GmNavChanged { url: String },
 }
 
 /// 解析 IPC 文本消息。
@@ -306,5 +325,29 @@ pub struct GmXhrResponse {
 #[serde(rename_all = "camelCase")]
 pub enum GmXhrOutcome {
     Ok(GmXhrResponse),
+    Err { error: String },
+}
+
+/// `GM_download` 成功响应（回传页面垫片）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GmDownloadResponse {
+    /// HTTP 状态码。
+    pub status: u16,
+    /// 最终响应地址（跟随重定向后）。
+    pub final_url: String,
+    /// 落盘文件完整路径。
+    pub filename: String,
+    /// 文件字节数。
+    pub size: usize,
+    /// 失败原因（成功为 `None`）。
+    pub error: Option<String>,
+}
+
+/// 下载结果：成功响应或失败原因。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GmDownloadOutcome {
+    Ok(GmDownloadResponse),
     Err { error: String },
 }

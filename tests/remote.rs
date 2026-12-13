@@ -86,3 +86,42 @@ fn from_remote_builds_data_url_and_text() {
     assert!(binary_resource.text.is_empty());
     assert!(binary_resource.data_url.starts_with("data:image/png;base64,"));
 }
+
+#[test]
+fn shared_require_loaded_only_once() {
+    let dir = std::env::temp_dir().join(format!("wxreader-require-shared-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+
+    fs::write(dir.join("lib.js"), "var __shared = 1; //shared-dep").expect("写入共享依赖");
+    let script_a = concat!(
+        "// ==UserScript==\n",
+        "// @name 脚本 A\n",
+        "// @match https://weread.qq.com/web/reader/*\n",
+        "// @require lib.js\n",
+        "// ==/UserScript==\n",
+        "console.log('A');\n"
+    );
+    let script_b = concat!(
+        "// ==UserScript==\n",
+        "// @name 脚本 B\n",
+        "// @match https://weread.qq.com/web/reader/*\n",
+        "// @require lib.js\n",
+        "// ==/UserScript==\n",
+        "console.log('B');\n"
+    );
+    fs::write(dir.join("a.user.js"), script_a).expect("写入脚本 A");
+    fs::write(dir.join("b.user.js"), script_b).expect("写入脚本 B");
+
+    let cfg = test_config(&dir);
+    let registry = ScriptRegistry::load(&cfg);
+    let store = ScriptStore::new(dir.clone());
+
+    let assembled = assemble(&registry, &store, &cfg, "https://weread.qq.com/web/reader/abc");
+    // 共享依赖只前置一次：标记出现在 A 的正文与 A 的 requires 元数据中，
+    // B 不再重复前置（未去重时标记会出现 4 次）。
+    assert_eq!(assembled.matches("//shared-dep").count(), 2);
+    assert!(assembled.contains("console.log('A');"));
+    assert!(assembled.contains("console.log('B');"));
+
+    let _ = fs::remove_dir_all(dir);
+}
