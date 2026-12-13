@@ -301,15 +301,28 @@ const Capture = {
     seen: new Set()
 };
 
-/** 记录一次上屏文字及其基线坐标。 */
-function captureTextEntry(text, x, y) {
+/** 记录一次上屏文字及其文档坐标（由局部坐标换算）。 */
+function captureTextEntry(text, ctx, x, y) {
     if (text == null) return;
     const t = String(text);
     if (t.trim() === '') return;
-    const key = Math.round(x * 10) + '|' + Math.round(y * 10) + '|' + t;
+
+    let docX = x, docY = y;
+    try {
+        const canvas = ctx && ctx.canvas;
+        if (canvas) {
+            const rect = canvas.getBoundingClientRect();
+            const st = document.documentElement.scrollTop || document.body.scrollTop;
+            const sl = document.documentElement.scrollLeft || document.body.scrollLeft;
+            docX = rect.left + sl + x;
+            docY = rect.top + st + y;
+        }
+    } catch (e) { /* 换算失败时退回局部坐标 */ }
+
+    const key = Math.round(docX * 10) + '|' + Math.round(docY * 10) + '|' + t;
     if (Capture.seen.has(key)) return;
     Capture.seen.add(key);
-    Capture.entries.push({ t, x, y });
+    Capture.entries.push({ t, x: docX, y: docY });
 }
 
 /** 包裹 2D 上下文的文字绘制方法，在文字上屏前截获明文。 */
@@ -320,11 +333,11 @@ function installCanvasCapture() {
     const origFillText = proto.fillText;
     const origStrokeText = proto.strokeText;
     proto.fillText = function (text, x, y) {
-        captureTextEntry(text, x, y);
+        captureTextEntry(text, this, x, y);
         return origFillText.apply(this, arguments);
     };
     proto.strokeText = function (text, x, y) {
-        captureTextEntry(text, x, y);
+        captureTextEntry(text, this, x, y);
         return origStrokeText.apply(this, arguments);
     };
 }
@@ -413,13 +426,39 @@ function resetCapturedText() {
 
 /**
  * 逐步滚动遍历整章，边滚边累积上屏文字，到底后回调。
- * 长章为虚拟渲染，只抓可视区会漏字，需滚动遍历把已渲染内容全部截获。
+ * 正文按分段离屏 canvas 渲染，段内文字多在加载时一次性绘制、并可能
+ * 异步补画；到底后需静默收敛一段时间，待条目数不再增长再回传，避免
+ * 末尾内容被截断。
  */
 function traverseChapter(onDone) {
     Capture.traversing = true;
     scroll({ left: 0, top: 0, behavior: 'auto' });
     let stable = 0;
     let prevH = 0;
+
+    const finish = () => {
+        Capture.traversing = false;
+        onDone();
+    };
+
+    // 静默收敛：采样条目数，连续多次不再增长即视为补画完成；带步数上限兜底。
+    const settle = () => {
+        let settle = 0;
+        let prevN = 0;
+        let ticks = 0;
+        const tick = () => {
+            const n = Capture.entries.length;
+            settle = (n === prevN) ? settle + 1 : 0;
+            prevN = n;
+            ticks++;
+            if (settle >= 4 || ticks >= 20) {
+                finish();
+                return;
+            }
+            setTimeout(tick, 300);
+        };
+        setTimeout(tick, 300);
+    };
 
     const step = () => {
         if (isPageLoading()) {
@@ -429,12 +468,11 @@ function traverseChapter(onDone) {
         const h = document.documentElement.scrollHeight || document.body.scrollHeight;
         if (isScrollToEnd()) {
             // 虚拟滚动会边滚边加载，高度增长期间不算到底；高度连续多次
-            // 不再增长且仍在底部，才判定整章遍历完成。
+            // 不再增长且仍在底部，才进入收敛等待。
             stable = h === prevH ? stable + 1 : 0;
             prevH = h;
             if (stable >= 3) {
-                Capture.traversing = false;
-                onDone();
+                settle();
                 return;
             }
         } else {
