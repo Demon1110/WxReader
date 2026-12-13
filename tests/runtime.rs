@@ -18,7 +18,7 @@ fn empty_registry_emits_empty_script() {
     let cfg = AppConfig::default();
     let registry = ScriptRegistry::load(&cfg);
     let store = ScriptStore::new(std::env::temp_dir().join("wxreader-runtime-empty"));
-    assert!(assemble(&registry, &store, "https://weread.qq.com/").is_empty());
+    assert!(assemble(&registry, &store, &cfg, "https://weread.qq.com/").is_empty());
 }
 
 #[test]
@@ -39,12 +39,12 @@ fn assembles_matched_script_with_gm_shim() {
     let registry = ScriptRegistry::load(&cfg);
     let store = ScriptStore::new(dir.clone());
 
-    let matched = assemble(&registry, &store, "https://weread.qq.com/web/reader/abc");
+    let matched = assemble(&registry, &store, &cfg, "https://weread.qq.com/web/reader/abc");
     assert!(matched.contains("GM_addStyle"));
     assert!(matched.contains("document-end"));
     assert!(matched.contains("__wxScripts"));
 
-    let home = assemble(&registry, &store, "https://weread.qq.com/");
+    let home = assemble(&registry, &store, &cfg, "https://weread.qq.com/");
     assert!(home.is_empty());
 
     let _ = fs::remove_dir_all(dir);

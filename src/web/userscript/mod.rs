@@ -6,6 +6,7 @@
 pub mod manifest;
 pub mod matcher;
 pub mod registry;
+pub mod remote;
 pub mod resource;
 pub mod runtime;
 pub mod store;

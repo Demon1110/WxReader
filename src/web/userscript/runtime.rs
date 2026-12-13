@@ -6,8 +6,10 @@
 use serde_json::json;
 use std::path::Path;
 
+use crate::core::settings::AppConfig;
 use crate::web::userscript::manifest::RunAt;
 use crate::web::userscript::registry::ScriptRegistry;
+use crate::web::userscript::remote;
 use crate::web::userscript::resource::{self, ResolvedResource};
 use crate::web::userscript::store::ScriptStore;
 
@@ -21,32 +23,56 @@ fn run_at_str(at: RunAt) -> &'static str {
 }
 
 /// 为当前页面生成第三方脚本装配脚本；无匹配脚本时返回空串。
-pub fn assemble(registry: &ScriptRegistry, store: &ScriptStore, url: &str) -> String {
+pub fn assemble(registry: &ScriptRegistry, store: &ScriptStore, cfg: &AppConfig, url: &str) -> String {
+    let allow = cfg.userscript.allow_remote_require;
+    let scripts_dir = registry.scripts_dir().to_path_buf();
+    let ua = cfg.userscript.user_agent.clone();
+
     let metas: Vec<serde_json::Value> = registry
         .enabled_for(url)
         .iter()
         .filter_map(|s| {
-            s.manifest().map(|m| {
-                json!({
-                    "id": s.id(),
-                    "name": m.name,
-                    "namespace": m.namespace,
-                    "version": m.version,
-                    "description": m.description,
-                    "runAt": run_at_str(m.run_at),
-                    "source": m.source,
-                    "store": store.load(s.id()),
-                    "resources": m
-                        .resources
-                        .iter()
-                        .map(|(n, u)| {
-                            let dir = s.path().parent().unwrap_or(Path::new("."));
-                            resource::resolve(dir, n, u)
-                        })
-                        .map(|r: ResolvedResource| resource::to_json(&r))
-                        .collect::<Vec<_>>(),
-                })
-            })
+            let m = s.manifest()?;
+            let dir = s.path().parent().unwrap_or(Path::new("."));
+
+            // `@require` 依赖：按声明顺序前置到主脚本之前执行。
+            let mut dep_codes: Vec<String> = Vec::new();
+            let mut requires: Vec<serde_json::Value> = Vec::new();
+            for req in &m.requires {
+                match load_require(req, allow, &scripts_dir, dir, &ua) {
+                    Some(code) => {
+                        requires.push(json!({ "url": req, "code": code }));
+                        dep_codes.push(code);
+                    }
+                    None => crate::core::log::warn(&format!("[脚本 {}] 未加载 @require: {}", s.id(), req)),
+                }
+            }
+
+            let resources = m
+                .resources
+                .iter()
+                .map(|(n, u)| resolve_resource(dir, n, u, allow, &scripts_dir, &ua))
+                .map(|r: ResolvedResource| resource::to_json(&r))
+                .collect::<Vec<_>>();
+
+            let body = if dep_codes.is_empty() {
+                m.source.clone()
+            } else {
+                format!("{}\n{}", dep_codes.join("\n"), m.source)
+            };
+
+            Some(json!({
+                "id": s.id(),
+                "name": m.name,
+                "namespace": m.namespace,
+                "version": m.version,
+                "description": m.description,
+                "runAt": run_at_str(m.run_at),
+                "source": body,
+                "store": store.load(s.id()),
+                "resources": resources,
+                "requires": requires,
+            }))
         })
         .collect();
 
@@ -56,6 +82,46 @@ pub fn assemble(registry: &ScriptRegistry, store: &ScriptStore, url: &str) -> St
     let metas_json = serde_json::to_string(&metas).unwrap_or_else(|_| "[]".to_string());
 
     format!("{}\nvar __wxScripts = {};", SHIM, metas_json)
+}
+
+/// 读取 `@require` 依赖脚本：远程地址走下载缓存，本地路径相对脚本目录解析。
+fn load_require(
+    req: &str,
+    allow: bool,
+    scripts_dir: &Path,
+    dir: &Path,
+    ua: &str,
+) -> Option<String> {
+    let trimmed = req.trim();
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        let blob = remote::fetch(trimmed, allow, scripts_dir, ua)?;
+        Some(String::from_utf8_lossy(&blob.bytes).to_string())
+    } else {
+        let local = if Path::new(trimmed).is_absolute() {
+            Path::new(trimmed).to_path_buf()
+        } else {
+            dir.join(trimmed)
+        };
+        std::fs::read_to_string(local).ok()
+    }
+}
+
+/// 解析 `@resource`：远程地址命中缓存后包成 data URL，未命中回退原 URL 现状。
+fn resolve_resource(
+    dir: &Path,
+    name: &str,
+    url: &str,
+    allow: bool,
+    scripts_dir: &Path,
+    ua: &str,
+) -> ResolvedResource {
+    let trimmed = url.trim();
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        if let Some(blob) = remote::fetch(trimmed, allow, scripts_dir, ua) {
+            return resource::from_remote(name, trimmed, &blob);
+        }
+    }
+    resource::resolve(dir, name, url)
 }
 
 /// GM 垫片与调度逻辑；脚本元数据由 `__wxScripts` 注入。

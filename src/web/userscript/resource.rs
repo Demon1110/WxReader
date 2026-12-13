@@ -153,3 +153,20 @@ pub fn to_json(resource: &ResolvedResource) -> serde_json::Value {
     })
 }
 
+/// 基于已下载的远程资源构造解析结果：字节包成 data URL，文本类型取解码文本。
+pub fn from_remote(name: &str, url: &str, blob: &crate::web::userscript::remote::RemoteBlob) -> ResolvedResource {
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&blob.bytes);
+    let data_url = format!("data:{};base64,{}", blob.mime, b64);
+    let text = if crate::web::userscript::remote::is_text(blob) {
+        String::from_utf8_lossy(&blob.bytes).to_string()
+    } else {
+        String::new()
+    };
+    ResolvedResource {
+        name: name.to_string(),
+        url: url.to_string(),
+        text,
+        data_url,
+    }
+}
+
