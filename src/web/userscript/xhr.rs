@@ -33,11 +33,16 @@ pub struct GmXhrRequest {
     /// 是否匿名（不携带站点 Cookie）。
     #[allow(dead_code)]
     pub anonymous: bool,
+    /// User-Agent；为空则不主动设置。
+    pub user_agent: String,
 }
 
 /// 执行请求并返回结果（阻塞，需在后台线程调用）。
 pub fn perform(req: &GmXhrRequest) -> GmXhrOutcome {
-    let mut client_builder = Client::builder().user_agent("WxReader/0.1");
+    let mut client_builder = Client::builder();
+    if !req.user_agent.is_empty() {
+        client_builder = client_builder.user_agent(&req.user_agent);
+    }
     if req.timeout > 0 {
         client_builder = client_builder.timeout(Duration::from_millis(req.timeout));
     }
@@ -99,25 +104,3 @@ pub fn perform(req: &GmXhrRequest) -> GmXhrOutcome {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn invalid_url_returns_err() {
-        let req = GmXhrRequest {
-            id: "x1".to_string(),
-            method: "GET".to_string(),
-            url: "not-a-url".to_string(),
-            headers: HashMap::new(),
-            data: None,
-            timeout: 1000,
-            response_type: String::new(),
-            anonymous: false,
-        };
-        match perform(&req) {
-            GmXhrOutcome::Err { .. } => {}
-            other => panic!("应返回错误，实际 {:?}", other),
-        }
-    }
-}

@@ -23,6 +23,11 @@ impl UrlMatcher {
         }
     }
 
+    /// 直接给出匹配 / 包含 / 排除模式构造匹配器（集成测试与外部构造用）。
+    pub fn new(matches: Vec<String>, includes: Vec<String>, excludes: Vec<String>) -> Self {
+        Self { matches, includes, excludes }
+    }
+
     /// 判断给定页面地址是否应注入该脚本。
     pub fn matches(&self, url: &str) -> bool {
         if self.excludes.iter().any(|p| glob_match(p, url)) {
@@ -34,7 +39,7 @@ impl UrlMatcher {
 }
 
 /// 单条 glob 模式与整串文本的匹配（`*` 任意序列，`?` 单字符，大小写不敏感）。
-fn glob_match(pattern: &str, text: &str) -> bool {
+pub fn glob_match(pattern: &str, text: &str) -> bool {
     let p: Vec<char> = pattern.chars().collect();
     let t: Vec<char> = text.chars().collect();
     let mut dp = vec![vec![false; t.len() + 1]; p.len() + 1];
@@ -57,47 +62,3 @@ fn glob_match(pattern: &str, text: &str) -> bool {
     dp[p.len()][t.len()]
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn matcher(matches: &[&str], includes: &[&str], excludes: &[&str]) -> UrlMatcher {
-        UrlMatcher {
-            matches: matches.iter().map(|s| s.to_string()).collect(),
-            includes: includes.iter().map(|s| s.to_string()).collect(),
-            excludes: excludes.iter().map(|s| s.to_string()).collect(),
-        }
-    }
-
-    #[test]
-    fn match_reader_prefix() {
-        let m = matcher(&["https://weread.qq.com/web/reader/*"], &[], &[]);
-        assert!(m.matches("https://weread.qq.com/web/reader/abc123"));
-        assert!(!m.matches("https://weread.qq.com/"));
-    }
-
-    #[test]
-    fn include_wildcard_scheme() {
-        let m = matcher(&[], &["*://weread.qq.com/*"], &[]);
-        assert!(m.matches("https://weread.qq.com/shelf"));
-        assert!(m.matches("http://weread.qq.com/web/reader/x"));
-    }
-
-    #[test]
-    fn exclude_takes_precedence() {
-        let m = matcher(
-            &["*://weread.qq.com/*"],
-            &[],
-            &["https://weread.qq.com/"],
-        );
-        assert!(!m.matches("https://weread.qq.com/"));
-        assert!(m.matches("https://weread.qq.com/web/reader/z"));
-    }
-
-    #[test]
-    fn question_mark_matches_single_char() {
-        // `?` 匹配任意单字符：两字符命中，三字符不命中。
-        assert!(glob_match("https://weread.qq.com/a?", "https://weread.qq.com/a1"));
-        assert!(!glob_match("https://weread.qq.com/a?", "https://weread.qq.com/abc"));
-    }
-}
