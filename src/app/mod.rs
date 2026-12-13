@@ -150,11 +150,11 @@ pub fn run(settings: AppConfig) {
     crate::core::log::info(&format!("加载用户脚本 {} 个", scripts.iter().count()));
     let store = ScriptStore::new(scripts.scripts_dir().to_path_buf());
     let userscript_js = format!(
-        "{}\n{}",
+        "{};\n{}",
         runtime::shim(),
         runtime::assemble(&scripts, &store, &settings, &start_url)
     );
-    let init_script = format!("{}\n{}", reader::initialization_script(), userscript_js);
+    let init_script = format!("{};\n{}", reader::initialization_script(), userscript_js);
 
     let reader_proxy = proxy.clone();
     let load_proxy = proxy.clone();

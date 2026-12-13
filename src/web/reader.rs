@@ -39,7 +39,8 @@ fn bridge_shim() -> String {
 
 /// 完整初始化脚本：垫片 + 原 `inject.js`。
 pub fn initialization_script() -> String {
-    format!("{}\n{}", bridge_shim(), assets::inject_script())
+    // 段间强制分号终止，避免上一段缺分号时被下一段 IIFE 开头 `(function` 连成函数调用。
+    format!("{};\n{}", bridge_shim(), assets::inject_script())
 }
 
 /// 内容 WebView 包装。
