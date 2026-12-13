@@ -4,9 +4,9 @@
 //! 中间区域完全留给内容页 WebView 直接接收点击与滚动；弹窗单独按需创建、
 //! 关闭即销毁，平时不遮挡内容页。
 
-use crate::assets;
-use crate::config::Preferences;
-use crate::i18n::text;
+use crate::core::config::Preferences;
+use crate::core::i18n::text;
+use crate::web::assets;
 
 /// 工具栏按钮描述。
 struct ToolButton {

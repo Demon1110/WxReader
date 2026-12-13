@@ -1,0 +1,255 @@
+//! 应用行为：动作分发、自动阅读、听读连读、翻章、弹窗与笔记导出。
+
+use std::time::Duration;
+
+use serde_json::json;
+use tao::window::Fullscreen;
+use wry::WebViewBuilder;
+
+use crate::app::{ipc_proxy, App, AppEvent};
+use crate::core::bridge::ActionKind;
+use crate::core::config::Preferences;
+use crate::core::i18n::text;
+use crate::core::notify;
+use crate::web::shell;
+
+impl App {
+    /// 工具栏/快捷键动作分发，对齐原 `WindowView` 各 `onToolbar*`。
+    pub(crate) fn dispatch(&mut self, action: ActionKind) {
+        match action {
+            ActionKind::Help => self.open_dialog("help", None),
+            ActionKind::About => self.open_dialog("about", None),
+            ActionKind::Sponsor => self.open_dialog("sponsor", None),
+            ActionKind::Home => self.reader.load_home(),
+            ActionKind::Refresh => {
+                self.listening = false;
+                self.pending_next = false;
+                self.flipping = false;
+                self.reader.reload();
+            }
+            ActionKind::Pinned => {
+                self.prefs.pinned = !self.prefs.pinned;
+                let _ = self.prefs.save();
+                self.relayout();
+                self.refresh_shell();
+            }
+            ActionKind::Export => {
+                if self.reader.is_reading() && self.reader.is_ready() {
+                    self.reader.export_notes();
+                }
+            }
+            ActionKind::Theme => {
+                if self.reader.is_reading() && self.reader.is_ready() {
+                    self.reader.change_theme();
+                }
+            }
+            ActionKind::Auto => self.toggle_auto(),
+            ActionKind::Listen => self.toggle_listen(),
+            ActionKind::Fullscreen => self.toggle_fullscreen(),
+            ActionKind::Options => {
+                let payload = json!({
+                    "speed": self.prefs.speed,
+                    "step": self.prefs.step,
+                    "tts_rate": self.prefs.tts_rate,
+                    "notice_url": self.prefs.notice_url,
+                });
+                self.open_dialog("options", Some(payload));
+            }
+            ActionKind::SpeedDown => {
+                self.prefs.speed = Preferences::clamp_speed(self.prefs.speed - self.prefs.step);
+                let _ = self.prefs.save();
+                self.reader.do_scroll(self.prefs.speed);
+                self.refresh_shell();
+            }
+            ActionKind::SpeedUp => {
+                self.prefs.speed = Preferences::clamp_speed(self.prefs.speed + self.prefs.step);
+                let _ = self.prefs.save();
+                self.reader.do_scroll(self.prefs.speed);
+                self.refresh_shell();
+            }
+            ActionKind::Timing => {
+                let payload = json!({
+                    "every_day": self.prefs.timing_every_day,
+                    "start": self.prefs.timing_start,
+                    "stop": self.prefs.timing_stop,
+                });
+                self.open_dialog("timing", Some(payload));
+            }
+            ActionKind::Quit => self.quit(),
+        }
+    }
+
+    /// 切换自动阅读状态。
+    pub(crate) fn toggle_auto(&mut self) {
+        self.prefs.scrollable = !self.prefs.scrollable;
+        let _ = self.prefs.save();
+        if !self.prefs.scrollable {
+            self.status_text.clear();
+        }
+        self.reader.do_scroll(self.prefs.speed);
+        self.refresh_shell();
+    }
+
+    /// 切换语音听读（播放/暂停）。
+    pub(crate) fn toggle_listen(&mut self) {
+        if !(self.reader.is_reading() && self.reader.is_ready()) {
+            return;
+        }
+        self.reader.set_tts_rate(self.prefs.tts_rate);
+        self.reader.listen();
+        self.listening = !self.listening;
+        // 进入听读会话时停止自动滚动，避免两套滚动互相干扰。
+        if self.listening {
+            self.prefs.scrollable = false;
+            let _ = self.prefs.save();
+        }
+        self.refresh_shell();
+    }
+
+    /// 滚动到底部：若处于阅读页且已加载，则翻下一章。
+    pub(crate) fn on_scroll_to_end(&mut self) {
+        if !self.reader.is_reading() || !self.reader.is_ready() {
+            return;
+        }
+        if self.flipping || self.pending_next {
+            return;
+        }
+        self.next_chapter();
+    }
+
+    /// 通过 CDP 目录点击翻到下一章；JS 合成事件不被页面接受。
+    pub(crate) fn next_chapter(&mut self) {
+        self.listening = false;
+        self.flipping = true;
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            crate::platform::cdp::send_next_chapter_key();
+            std::thread::sleep(Duration::from_secs(6));
+            let _ = proxy.send_event(AppEvent::FlipDone);
+        });
+        self.refresh_shell();
+    }
+
+    /// 本章朗读结束：若处于听读会话，则标记待续读并翻到下一章。
+    pub(crate) fn on_tts_finished(&mut self) {
+        if !self.listening {
+            return;
+        }
+        self.pending_next = true;
+        self.next_chapter();
+    }
+
+    /// 全书读完：停止自动阅读、提示音、请求通知接口。
+    pub(crate) fn on_reading_finished(&mut self) {
+        self.prefs.scrollable = false;
+        self.listening = false;
+        self.pending_next = false;
+        self.flipping = false;
+        let _ = self.prefs.save();
+        self.status_text = text().tips_reading_finished.to_string();
+        self.refresh_shell();
+
+        self.window.set_focus();
+        notify::beep();
+
+        let url = self.prefs.notice_url.clone();
+        if !url.is_empty() {
+            std::thread::spawn(move || {
+                notify::http_get(&url);
+            });
+        }
+    }
+
+    /// 自动阅读节拍：按当前速度滚动。
+    pub(crate) fn on_reading_tick(&mut self) {
+        if !self.prefs.scrollable {
+            return;
+        }
+        self.reader.do_scroll(self.prefs.speed);
+    }
+
+    /// 定时检查：到达开始/结束时间时切换自动阅读。
+    pub(crate) fn on_timing_tick(&mut self) {
+        if !self.prefs.timing_every_day {
+            return;
+        }
+        let now = super::today_msecs();
+        let start = self.prefs.timing_start;
+        let stop = self.prefs.timing_stop;
+        let should_toggle =
+            (now == start && !self.prefs.scrollable) || (now == stop && self.prefs.scrollable);
+        if should_toggle {
+            self.toggle_auto();
+        }
+    }
+
+    /// 切换全屏。
+    pub(crate) fn toggle_fullscreen(&mut self) {
+        if self.window.fullscreen().is_some() {
+            self.window.set_fullscreen(None);
+        } else {
+            self.window
+                .set_fullscreen(Some(Fullscreen::Borderless(None)));
+        }
+    }
+
+    /// 托盘点击：从最小化/隐藏状态恢复并聚焦主窗口。
+    pub(crate) fn activate_window(&mut self) {
+        if self.window.is_minimized() {
+            self.window.set_minimized(false);
+        }
+        self.window.set_visible(true);
+        self.window.set_focus();
+    }
+
+    /// 打开模态弹窗：新建独立 WebView 铺满；关闭时销毁。
+    pub(crate) fn open_dialog(&mut self, kind: &str, payload: Option<serde_json::Value>) {
+        let payload = payload.unwrap_or(json!({}));
+        let html = shell::build_dialog_html(kind, &payload);
+        let proxy = self.proxy.clone();
+        let wv = WebViewBuilder::new()
+            .with_html(html)
+            .with_ipc_handler(ipc_proxy(proxy))
+            .build_as_child(&self.window)
+            .expect("创建弹窗 WebView 失败");
+        self.dialog = Some(wv);
+        self.relayout();
+    }
+
+    /// 关闭并销毁当前弹窗。
+    pub(crate) fn close_dialog(&mut self) {
+        self.dialog = None;
+    }
+
+    /// 导出笔记到本地 Markdown 文件。
+    pub(crate) fn export_note(&self, filename: &str, content: &str) {
+        let dialog = rfd::FileDialog::new()
+            .set_title(text().tips_export_note)
+            .set_file_name(filename)
+            .add_filter("Markdown", &["md"]);
+        if let Some(path) = dialog.save_file() {
+            let _ = std::fs::write(path, content);
+        }
+    }
+
+    /// 保存抓取到的当前章正文到调试文件，并在状态栏提示字数（原型）。
+    pub(crate) fn save_captured_text(&mut self, text: &str) {
+        let dir = Preferences::config_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("captured_chapter.txt");
+        let _ = std::fs::write(&path, text);
+        let count = text.chars().filter(|c| !c.is_whitespace()).count();
+        self.status_text = format!("已抓取正文 {} 字", count);
+        self.flipping = false;
+
+        // 逐章连读：下一章正文就绪后自动续读。
+        if self.pending_next && !text.is_empty() {
+            self.pending_next = false;
+            self.reader.reload_tts();
+            self.reader.set_tts_rate(self.prefs.tts_rate);
+            self.reader.listen();
+            self.listening = true;
+        }
+        self.refresh_shell();
+    }
+}

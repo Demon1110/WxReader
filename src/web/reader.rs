@@ -3,7 +3,7 @@
 //! 负责注入桥接垫片与原注入脚本，向上暴露滚动、翻章、导出笔记、
 //! 切换主题等 JS 调用，以及页面地址与加载状态判断。
 
-use crate::assets;
+use crate::web::assets;
 use wry::WebView;
 
 /// 微信读书首页地址。

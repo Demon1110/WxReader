@@ -10,8 +10,8 @@ use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::app::AppEvent;
-use crate::assets;
-use crate::i18n::text;
+use crate::core::i18n::text;
+use crate::web::assets;
 
 /// 菜单动作标识：打开帮助。
 pub const MENU_HELP: &str = "tray-help";
