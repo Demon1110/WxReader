@@ -7,7 +7,7 @@
 //! 加载顺序：优先读取系统配置目录下的 `config.yaml`；文件缺失、损坏或字段
 //! 留空时回退到编译期内嵌的 [`default.yaml`]，并在配置目录落盘一份模板便于修改。
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
@@ -24,7 +24,7 @@ fn default_yaml() -> &'static str {
 }
 
 /// 窗口相关配置。
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct WindowConfig {
     /// 首次启动默认位置与尺寸。
     #[serde(default)]
@@ -35,7 +35,7 @@ pub struct WindowConfig {
 }
 
 /// 矩形位置与尺寸（逻辑像素）。
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct RectCfg {
     pub x: i32,
     pub y: i32,
@@ -44,14 +44,14 @@ pub struct RectCfg {
 }
 
 /// 二维尺寸（逻辑像素）。
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct SizeCfg {
     pub width: f64,
     pub height: f64,
 }
 
 /// 外壳布局高度配置。
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct LayoutConfig {
     /// 顶部工具栏高度（逻辑像素）。
     #[serde(default = "default_toolbar_height")]
@@ -62,7 +62,7 @@ pub struct LayoutConfig {
 }
 
 /// 节拍与翻章等待配置。
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct TimingConfig {
     /// 自动阅读滚动节拍（毫秒）。
     #[serde(default = "default_reading_tick_ms")]
@@ -76,7 +76,7 @@ pub struct TimingConfig {
 }
 
 /// CDP 调试连接配置。
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CdpConfig {
     /// 调试端口监听地址。
     #[serde(default = "default_cdp_host")]
@@ -99,7 +99,7 @@ pub struct CdpConfig {
 }
 
 /// 本地 HTTP 触发 API 配置。
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApiConfig {
     /// 是否启动本地 API 服务。
     #[serde(default = "default_api_enabled")]
@@ -113,7 +113,7 @@ pub struct ApiConfig {
 }
 
 /// 阅读行为参数与区间配置。
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReaderConfig {    /// 首页地址。
     #[serde(default = "default_home_url")]
     pub home_url: String,
@@ -141,7 +141,7 @@ pub struct ReaderConfig {    /// 首页地址。
 }
 
 /// 全局配置根结构。
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AppConfig {
     #[serde(default)]
     pub window: WindowConfig,
@@ -347,5 +347,13 @@ impl AppConfig {
         }
 
         serde_yaml::from_str::<AppConfig>(&text).unwrap_or_default()
+    }
+
+    /// 把当前全局配置写回 `config.yaml`（高级设置面板保存时调用）。
+    pub fn save(&self) -> std::io::Result<()> {
+        let dir = Self::config_dir();
+        fs::create_dir_all(&dir)?;
+        let text = serde_yaml::to_string(self).unwrap_or_default();
+        fs::write(Self::config_path(), text)
     }
 }

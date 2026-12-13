@@ -7,7 +7,7 @@ use tao::window::Fullscreen;
 use wry::WebViewBuilder;
 
 use crate::app::{ipc_proxy, App, AppEvent};
-use crate::core::bridge::ActionKind;
+use crate::core::bridge::{ActionKind, SettingsPayload};
 use crate::core::config::Preferences;
 use crate::core::i18n::text;
 use crate::core::notify;
@@ -47,17 +47,8 @@ impl App {
             ActionKind::Listen => self.toggle_listen(),
             ActionKind::Fullscreen => self.toggle_fullscreen(),
             ActionKind::Options => {
-                let r = &self.settings.reader;
-                let payload = json!({
-                    "speed": self.prefs.speed,
-                    "step": self.prefs.step,
-                    "tts_rate": self.prefs.tts_rate,
-                    "notice_url": self.prefs.notice_url,
-                    "speed_range": r.speed_range,
-                    "step_range": r.step_range,
-                    "rate_range": r.tts_rate_range,
-                });
-                self.open_dialog("options", Some(payload));
+                let payload = self.build_settings_payload();
+                self.open_dialog("settings", Some(payload));
             }
             ActionKind::SpeedDown => {
                 self.prefs.speed = self
@@ -78,12 +69,8 @@ impl App {
                 self.refresh_shell();
             }
             ActionKind::Timing => {
-                let payload = json!({
-                    "every_day": self.prefs.timing_every_day,
-                    "start": self.prefs.timing_start,
-                    "stop": self.prefs.timing_stop,
-                });
-                self.open_dialog("timing", Some(payload));
+                let payload = self.build_settings_payload();
+                self.open_dialog("settings", Some(payload));
             }
             ActionKind::Quit => self.quit(),
         }
@@ -244,8 +231,7 @@ impl App {
     }
 
     /// 保存抓取到的当前章正文到调试文件，并在状态栏提示字数（原型）。
-    pub(crate) fn save_captured_text(&mut self, text: &str) {
-        let dir = Preferences::config_dir();
+    pub(crate) fn save_captured_text(&mut self, text: &str) {        let dir = Preferences::config_dir();
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("captured_chapter.txt");
         let _ = std::fs::write(&path, text);
@@ -263,4 +249,84 @@ impl App {
         }
         self.refresh_shell();
     }
+
+    /// 组装设置面板回填数据（运行时偏好 + 高级配置）。
+    fn build_settings_payload(&self) -> serde_json::Value {
+        let r = &self.settings.reader;
+        json!({
+            "speed": self.prefs.speed,
+            "step": self.prefs.step,
+            "tts_rate": self.prefs.tts_rate,
+            "notice_url": self.prefs.notice_url,
+            "timing_every_day": self.prefs.timing_every_day,
+            "timing_start": self.prefs.timing_start,
+            "timing_stop": self.prefs.timing_stop,
+            "default_speed": r.default_speed,
+            "default_step": r.default_step,
+            "default_tts_rate": r.default_tts_rate,
+            "speed_range": r.speed_range,
+            "step_range": r.step_range,
+            "rate_range": r.tts_rate_range,
+            "reading_tick_ms": self.settings.timing.reading_tick_ms,
+            "check_tick_ms": self.settings.timing.check_tick_ms,
+            "chapter_wait_secs": self.settings.timing.chapter_wait_secs,
+            "home_url": r.home_url,
+            "book_url_prefix": r.book_url_prefix,
+            "api_enabled": self.settings.api.enabled,
+            "api_host": self.settings.api.host,
+            "api_port": self.settings.api.port,
+            "cdp_host": self.settings.cdp.host,
+            "cdp_port": self.settings.cdp.port,
+        })
+    }
+
+    /// 应用设置面板提交：先更新高级配置并写回 `config.yaml`，再校正并落盘偏好。
+    pub(crate) fn apply_settings(&mut self, p: SettingsPayload) {
+        let speed_range = normalize_i32_range(p.speed_range);
+        let step_range = normalize_i32_range(p.step_range);
+        let rate_range = normalize_f64_range(p.rate_range);
+
+        let reader = &mut self.settings.reader;
+        reader.speed_range = speed_range;
+        reader.step_range = step_range;
+        reader.tts_rate_range = rate_range;
+        reader.default_speed = reader.clamp_speed(p.default_speed);
+        reader.default_step = reader.clamp_step(p.default_step);
+        reader.default_tts_rate = reader.clamp_rate(p.default_tts_rate);
+        reader.home_url = p.home_url.trim().to_string();
+        reader.book_url_prefix = p.book_url_prefix.trim().to_string();
+
+        self.settings.timing.reading_tick_ms = p.reading_tick_ms.max(1);
+        self.settings.timing.check_tick_ms = p.check_tick_ms.max(1);
+        self.settings.timing.chapter_wait_secs = p.chapter_wait_secs;
+
+        self.settings.api.enabled = p.api_enabled;
+        self.settings.api.host = p.api_host.trim().to_string();
+        self.settings.api.port = p.api_port;
+        self.settings.cdp.host = p.cdp_host.trim().to_string();
+        self.settings.cdp.port = p.cdp_port;
+        let _ = self.settings.save();
+
+        self.prefs.speed = self.settings.reader.clamp_speed(p.speed);
+        self.prefs.step = self.settings.reader.clamp_step(p.step);
+        self.prefs.tts_rate = self.settings.reader.clamp_rate(p.tts_rate);
+        self.prefs.notice_url = p.notice_url.trim().to_string();
+        self.prefs.timing_every_day = p.timing_every_day;
+        self.prefs.timing_start = p.timing_start;
+        self.prefs.timing_stop = p.timing_stop;
+        let _ = self.prefs.save();
+
+        self.close_dialog();
+        self.refresh_shell();
+    }
+}
+
+/// 保证整数区间 `min <= max`，颠倒时交换两端。
+fn normalize_i32_range([a, b]: [i32; 2]) -> [i32; 2] {
+    if a <= b { [a, b] } else { [b, a] }
+}
+
+/// 保证浮点区间 `min <= max`，颠倒时交换两端。
+fn normalize_f64_range([a, b]: [f64; 2]) -> [f64; 2] {
+    if a <= b { [a, b] } else { [b, a] }
 }

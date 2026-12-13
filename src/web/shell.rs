@@ -287,110 +287,128 @@ window.App = {{
     )
 }
 
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('"', "&quot;")
-        .replace('<', "&lt;")
-}
-
-/// 毫秒数转 `HH:MM:SS`。
-fn to_time(ms: i64) -> String {
-    let total = ms.max(0) / 1000;
-    let h = total / 3600;
-    let m = (total % 3600) / 60;
-    let s = total % 60;
-    format!("{:02}:{:02}:{:02}", h, m, s)
-}
-
 /// 生成弹窗面板主体 HTML（不含外层遮罩容器）。
-fn dialog_body(kind: &str, payload: &serde_json::Value) -> String {
+/// 设置面板骨架：左侧页签 + 右侧分组卡片；控件值由脚本从 PAYLOAD 回填。
+fn settings_panel_html() -> String {
+    r#"<div class="settings">
+  <aside class="side">
+    <div class="side-title">设置</div>
+    <button type="button" class="tab active" data-tab="reading">阅读设置</button>
+    <button type="button" class="tab" data-tab="push">推送设置</button>
+    <button type="button" class="tab" data-tab="advanced">高级设置</button>
+  </aside>
+  <section class="content">
+    <div class="pane" data-pane="reading">
+      <h2 class="pane-title">阅读设置</h2>
+      <div class="card">
+        <div class="group-label">外观</div>
+        <div class="field">
+          <div class="field-text"><div class="field-name">主题</div><div class="field-desc">选择应用外观，暂未接入</div></div>
+          <select id="set-theme">
+            <option value="system">跟随系统</option>
+            <option value="light">明亮主题</option>
+            <option value="dark">暗黑主题</option>
+          </select>
+        </div>
+        <div class="field">
+          <div class="field-text"><div class="field-name">语言</div><div class="field-desc">应用显示语言</div></div>
+          <select id="set-lang" disabled><option value="zh-CN">简体中文</option></select>
+        </div>
+      </div>
+      <div class="card">
+        <div class="group-label">阅读行为</div>
+        <div class="field">
+          <div class="field-text"><div class="field-name">滚动速度</div><div class="field-desc">自动阅读滚动速度</div></div>
+          <input type="number" id="set-speed" min="1" max="100">
+        </div>
+        <div class="field">
+          <div class="field-text"><div class="field-name">调节步幅</div><div class="field-desc">速度每次增减的步幅</div></div>
+          <input type="number" id="set-step" min="1" max="10">
+        </div>
+        <div class="field">
+          <div class="field-text"><div class="field-name">听读语速</div><div class="field-desc">语音朗读语速，1.0 为正常</div></div>
+          <input type="number" id="set-rate" min="0.5" max="2.0" step="0.1">
+        </div>
+      </div>
+      <div class="card">
+        <div class="group-label">定时阅读</div>
+        <div class="field">
+          <div class="field-text"><div class="field-name">每天生效</div><div class="field-desc">按每天设定时间自动开关</div></div>
+          <label class="switch"><input type="checkbox" id="set-timing-every"></label>
+        </div>
+        <div class="field">
+          <div class="field-text"><div class="field-name">开始时间</div><div class="field-desc">开启自动阅读的时间</div></div>
+          <input type="time" id="set-timing-start" step="1">
+        </div>
+        <div class="field">
+          <div class="field-text"><div class="field-name">结束时间</div><div class="field-desc">停止自动阅读的时间</div></div>
+          <input type="time" id="set-timing-stop" step="1">
+        </div>
+      </div>
+    </div>
+
+    <div class="pane" data-pane="push" hidden>
+      <h2 class="pane-title">推送设置</h2>
+      <div class="card">
+        <div class="group-label">读完通知</div>
+        <div class="field">
+          <div class="field-text"><div class="field-name">通知接口</div><div class="field-desc">全书读完时向该地址发起 GET 请求</div></div>
+          <input type="text" id="set-notice-url" placeholder="填入一个 GET 接口">
+        </div>
+        <div class="field">
+          <span></span>
+          <button type="button" class="btn" id="set-test">测试</button>
+        </div>
+        <div id="set-tip" class="tip"></div>
+      </div>
+    </div>
+
+    <div class="pane" data-pane="advanced" hidden>
+      <h2 class="pane-title">高级设置</h2>
+      <div class="card">
+        <div class="group-label">阅读默认值与区间</div>
+        <div class="field"><div class="field-text"><div class="field-name">默认速度</div></div><input type="number" id="set-default-speed" min="1" max="100"></div>
+        <div class="field"><div class="field-text"><div class="field-name">速度区间</div></div><div class="range"><input type="number" id="set-speed-min" min="1"><span>-</span><input type="number" id="set-speed-max" min="1"></div></div>
+        <div class="field"><div class="field-text"><div class="field-name">默认步幅</div></div><input type="number" id="set-default-step" min="1" max="10"></div>
+        <div class="field"><div class="field-text"><div class="field-name">步幅区间</div></div><div class="range"><input type="number" id="set-step-min" min="1"><span>-</span><input type="number" id="set-step-max" min="1"></div></div>
+        <div class="field"><div class="field-text"><div class="field-name">默认语速</div></div><input type="number" id="set-default-rate" min="0.5" max="2.0" step="0.1"></div>
+        <div class="field"><div class="field-text"><div class="field-name">语速区间</div></div><div class="range"><input type="number" id="set-rate-min" min="0.5" step="0.1"><span>-</span><input type="number" id="set-rate-max" min="0.5" step="0.1"></div></div>
+      </div>
+      <div class="card">
+        <div class="group-label">节拍与翻章</div>
+        <div class="field"><div class="field-text"><div class="field-name">滚动节拍</div><div class="field-desc">毫秒，越小滚得越快</div></div><input type="number" id="set-reading-tick" min="1"></div>
+        <div class="field"><div class="field-text"><div class="field-name">检查节拍</div><div class="field-desc">毫秒</div></div><input type="number" id="set-check-tick" min="1"></div>
+        <div class="field"><div class="field-text"><div class="field-name">翻章等待</div><div class="field-desc">秒，等待新章正文就绪</div></div><input type="number" id="set-chapter-wait" min="0"></div>
+      </div>
+      <div class="card">
+        <div class="group-label">网络地址</div>
+        <div class="field"><div class="field-text"><div class="field-name">首页地址</div></div><input type="text" id="set-home-url"></div>
+        <div class="field"><div class="field-text"><div class="field-name">阅读页前缀</div></div><input type="text" id="set-book-prefix"></div>
+      </div>
+      <div class="card">
+        <div class="group-label">本地 API</div>
+        <div class="field"><div class="field-text"><div class="field-name">启用服务</div><div class="field-desc">提供 HTTP 触发动作接口</div></div><label class="switch"><input type="checkbox" id="set-api-enabled"></label></div>
+        <div class="field"><div class="field-text"><div class="field-name">监听地址</div></div><input type="text" id="set-api-host"></div>
+        <div class="field"><div class="field-text"><div class="field-name">端口</div></div><input type="number" id="set-api-port" min="1" max="65535"></div>
+      </div>
+      <div class="card">
+        <div class="group-label">调试连接</div>
+        <div class="field"><div class="field-text"><div class="field-name">CDP 地址</div></div><input type="text" id="set-cdp-host"></div>
+        <div class="field"><div class="field-text"><div class="field-name">CDP 端口</div></div><input type="number" id="set-cdp-port" min="1" max="65535"></div>
+      </div>
+    </div>
+  </section>
+  <footer class="footer">
+    <button type="button" class="btn" data-close>关闭</button>
+    <button type="button" class="btn primary" id="set-save">保存</button>
+  </footer>
+</div>"#.to_string()
+}
+
+fn dialog_body(kind: &str) -> String {
     let t = text();
     match kind {
-        "options" => format!(
-            r#"<h3>{options_title}</h3>
-<div class="row"><label>{opt_speed}</label>
-  <input type="number" id="opt-speed" min="{speed_min}" max="{speed_max}" value="{speed}" title="{opt_speed_tip}"></div>
-<div class="row"><label>{opt_step}</label>
-  <input type="number" id="opt-step" min="{step_min}" max="{step_max}" value="{step}" title="{opt_step_tip}"></div>
-<div class="row"><label>{opt_rate}</label>
-  <input type="number" id="opt-rate" min="{rate_min}" max="{rate_max}" step="0.1" value="{rate}" title="{opt_rate_tip}"></div>
-<div class="row"><label>{opt_notice}</label>
-  <input type="text" id="opt-url" placeholder="{opt_placeholder}" value="{notice_url}">
-  <button class="btn" id="opt-test">{opt_test}</button></div>
-<div id="dialog-tip"></div>
-<div class="dialog-actions"><button class="btn" id="opt-close" data-close>关闭</button>
-<button class="btn" id="opt-save">保存</button></div>"#,
-            options_title = t.toolbar_profile,
-            opt_speed = t.options_speed,
-            opt_speed_tip = t.options_tooltip_speed,
-            opt_step = t.options_step,
-            opt_step_tip = t.options_tooltip_step,
-            opt_rate = t.options_rate,
-            opt_rate_tip = t.options_tooltip_rate,
-            opt_notice = t.options_finished_notice,
-            opt_placeholder = t.options_finished_placeholder,
-            opt_test = t.options_api_test,
-            speed = payload.get("speed").and_then(|v| v.as_i64()).unwrap_or(1),
-            step = payload.get("step").and_then(|v| v.as_i64()).unwrap_or(1),
-            rate = payload
-                .get("tts_rate")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(1.0),
-            speed_min = payload
-                .get("speed_range")
-                .and_then(|v| v[0].as_i64())
-                .unwrap_or(1),
-            speed_max = payload
-                .get("speed_range")
-                .and_then(|v| v[1].as_i64())
-                .unwrap_or(100),
-            step_min = payload
-                .get("step_range")
-                .and_then(|v| v[0].as_i64())
-                .unwrap_or(1),
-            step_max = payload
-                .get("step_range")
-                .and_then(|v| v[1].as_i64())
-                .unwrap_or(10),
-            rate_min = payload
-                .get("rate_range")
-                .and_then(|v| v[0].as_f64())
-                .unwrap_or(0.5),
-            rate_max = payload
-                .get("rate_range")
-                .and_then(|v| v[1].as_f64())
-                .unwrap_or(2.0),
-            notice_url = esc(payload
-                .get("notice_url")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")),
-        ),
-        "timing" => format!(
-            r#"<h3>{timing_title}</h3>
-<div class="row"><label>{timing_start}</label>
-  <input type="time" id="tm-start" step="1" value="{start}"></div>
-<div class="row"><label>{timing_stop}</label>
-  <input type="time" id="tm-stop" step="1" value="{stop}"></div>
-<div class="row"><label></label>
-  <label style="min-width:auto"><input type="checkbox" id="tm-every" {checked}> {timing_every}</label></div>
-<div class="dialog-actions"><button class="btn" id="tm-close" data-close>关闭</button>
-<button class="btn" id="tm-save">保存</button></div>"#,
-            timing_title = t.toolbar_timing,
-            timing_start = t.timing_start,
-            timing_stop = t.timing_stop,
-            timing_every = t.timing_every_day,
-            start = to_time(payload.get("start").and_then(|v| v.as_i64()).unwrap_or(0)),
-            stop = to_time(payload.get("stop").and_then(|v| v.as_i64()).unwrap_or(0)),
-            checked = if payload
-                .get("every_day")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false)
-            {
-                "checked"
-            } else {
-                ""
-            },
-        ),
+        "settings" => settings_panel_html(),
         "sponsor" => {
             let wx = assets::data_url("img/wx_qrcode.jpg", "image/jpeg");
             let alipay = assets::data_url("img/alipay_qrcode.jpg", "image/jpeg");
@@ -425,7 +443,8 @@ fn dialog_body(kind: &str, payload: &serde_json::Value) -> String {
 
 /// 模态弹窗页面（全屏遮罩 + 居中卡片），按需创建、关闭即销毁。
 pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
-    let body = dialog_body(kind, payload);
+    let body = dialog_body(kind);
+    let dialog_class = if kind == "settings" { "settings-dialog" } else { "" };
     format!(
         r#"<!DOCTYPE html>
 <html lang="zh-CN">
@@ -467,51 +486,161 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
   .help-body th, .help-body td {{ border: 1px solid #ccc; padding: 4px 10px; }}
   .about-body {{ font-size: 14px; line-height: 2; }}
   .about-body a {{ color: #1677ff; }}
+
+  /* ---- 设置面板（左侧页签 + 右侧分组卡片） ---- */
+  #dialog.settings-dialog {{ max-width: none; max-height: none; width: 100%; height: 100%; border-radius: 0; padding: 0; }}
+  .settings {{ display: flex; flex-direction: column; width: 100%; height: 100%; background: #f5f6f7; }}
+  .settings .body {{ flex: 1; display: flex; min-height: 0; }}
+  .side {{ width: 180px; background: #fff; border-right: 1px solid #ececec; padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }}
+  .side-title {{ font-size: 13px; color: #999; padding: 0 10px 10px; }}
+  .tab {{ border: none; background: transparent; text-align: left; padding: 10px 12px; border-radius: 8px; font-size: 13px; color: #333; cursor: pointer; }}
+  .tab:hover {{ background: #f1f2f4; }}
+  .tab.active {{ background: #eef0f2; font-weight: 600; }}
+  .content {{ flex: 1; overflow: auto; padding: 24px 28px; }}
+  .pane-title {{ font-size: 18px; margin-bottom: 18px; }}
+  .card {{ background: #fff; border-radius: 12px; padding: 6px 18px; margin-bottom: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.05); }}
+  .group-label {{ font-size: 13px; color: #888; padding: 14px 0 6px; }}
+  .field {{ display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid #f2f2f2; }}
+  .group-label + .field, .field:first-of-type {{ border-top: none; }}
+  .field-text {{ display: flex; flex-direction: column; gap: 2px; }}
+  .field-name {{ font-size: 13px; color: #333; }}
+  .field-desc {{ font-size: 12px; color: #999; }}
+  .field input[type=text], .field input[type=number], .field input[type=time], .field select {{
+    height: 32px; border: 1px solid #d9d9d9; border-radius: 6px; padding: 0 8px; font-size: 13px; min-width: 160px;
+  }}
+  .field input[type=checkbox] {{ width: 16px; height: 16px; }}
+  .range {{ display: flex; align-items: center; gap: 8px; }}
+  .range input {{ width: 90px; min-width: 0; }}
+  .range span {{ color: #999; }}
+  .switch {{ display: inline-flex; }}
+  .tip {{ font-size: 12px; min-height: 16px; padding: 6px 0 12px; }}
+  .tip.ok {{ color: #2e9e5b; }}
+  .tip.bad {{ color: #d4380d; }}
+  .footer {{ display: flex; justify-content: flex-end; gap: 10px; padding: 14px 28px; background: #fff; border-top: 1px solid #ececec; }}
+  .btn.primary {{ background: #1677ff; border-color: #1677ff; color: #fff; }}
 </style>
 </head>
 <body>
   <div id="mask">
-    <div id="dialog">
+    <div id="dialog" class="{dialog_class}">
 {body}
     </div>
   </div>
 <script>
 (function () {{
+  var PAYLOAD = {payload};
   function ipc(msg) {{ window.ipc.postMessage(JSON.stringify(msg)); }}
   function close() {{ ipc({{ cmd: 'close_dialog' }}); }}
 
-  var dialog = document.getElementById('dialog');
-  dialog.querySelectorAll('[data-close]').forEach(function (b) {{ b.onclick = close; }});
+  document.querySelectorAll('[data-close]').forEach(function (b) {{ b.onclick = close; }});
 
-  var testBtn = document.getElementById('opt-test');
+  // 页签切换
+  var tabs = document.querySelectorAll('.tab');
+  tabs.forEach(function (tab) {{
+    tab.onclick = function () {{
+      tabs.forEach(function (t) {{ t.classList.remove('active'); }});
+      tab.classList.add('active');
+      document.querySelectorAll('.pane').forEach(function (p) {{
+        p.hidden = p.dataset.pane !== tab.dataset.tab;
+      }});
+    }};
+  }});
+
+  function val(id, fallback) {{
+    var el = document.getElementById(id);
+    return el ? el.value : (fallback === undefined ? '' : fallback);
+  }}
+  function num(id, fallback) {{
+    var n = parseFloat(val(id, ''));
+    return isNaN(n) ? fallback : n;
+  }}
+  function msToTime(ms) {{
+    ms = Math.max(0, ms || 0);
+    var h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000), s = Math.floor((ms % 60000) / 1000);
+    function p(x) {{ return (x < 10 ? '0' : '') + x; }}
+    return p(h) + ':' + p(m) + ':' + p(s);
+  }}
+  function timeToMs(v) {{
+    if (!v) return 0;
+    var p = v.split(':');
+    var h = parseInt(p[0], 10) || 0, m = parseInt(p[1], 10) || 0, s = parseInt(p[2], 10) || 0;
+    return (h * 3600 + m * 60 + s) * 1000;
+  }}
+
+  // 回填设置面板（仅 settings 弹窗存在这些控件）
+  if (document.getElementById('set-speed')) {{
+    document.getElementById('set-speed').value = PAYLOAD.speed;
+    document.getElementById('set-step').value = PAYLOAD.step;
+    document.getElementById('set-rate').value = PAYLOAD.tts_rate;
+    document.getElementById('set-notice-url').value = PAYLOAD.notice_url || '';
+    document.getElementById('set-timing-every').checked = !!PAYLOAD.timing_every_day;
+    document.getElementById('set-timing-start').value = msToTime(PAYLOAD.timing_start);
+    document.getElementById('set-timing-stop').value = msToTime(PAYLOAD.timing_stop);
+
+    document.getElementById('set-default-speed').value = PAYLOAD.default_speed;
+    document.getElementById('set-speed-min').value = PAYLOAD.speed_range[0];
+    document.getElementById('set-speed-max').value = PAYLOAD.speed_range[1];
+    document.getElementById('set-default-step').value = PAYLOAD.default_step;
+    document.getElementById('set-step-min').value = PAYLOAD.step_range[0];
+    document.getElementById('set-step-max').value = PAYLOAD.step_range[1];
+    document.getElementById('set-default-rate').value = PAYLOAD.default_tts_rate;
+    document.getElementById('set-rate-min').value = PAYLOAD.rate_range[0];
+    document.getElementById('set-rate-max').value = PAYLOAD.rate_range[1];
+    document.getElementById('set-reading-tick').value = PAYLOAD.reading_tick_ms;
+    document.getElementById('set-check-tick').value = PAYLOAD.check_tick_ms;
+    document.getElementById('set-chapter-wait').value = PAYLOAD.chapter_wait_secs;
+    document.getElementById('set-home-url').value = PAYLOAD.home_url || '';
+    document.getElementById('set-book-prefix').value = PAYLOAD.book_url_prefix || '';
+    document.getElementById('set-api-enabled').checked = !!PAYLOAD.api_enabled;
+    document.getElementById('set-api-host').value = PAYLOAD.api_host || '';
+    document.getElementById('set-api-port').value = PAYLOAD.api_port;
+    document.getElementById('set-cdp-host').value = PAYLOAD.cdp_host || '';
+    document.getElementById('set-cdp-port').value = PAYLOAD.cdp_port;
+  }}
+
+  // 通知接口连通性测试
+  var testBtn = document.getElementById('set-test');
   if (testBtn) testBtn.onclick = function () {{
-    ipc({{ cmd: 'test_api', url: document.getElementById('opt-url').value }});
+    ipc({{ cmd: 'test_api', url: document.getElementById('set-notice-url').value }});
   }};
-  var optSave = document.getElementById('opt-save');
-  if (optSave) optSave.onclick = function () {{
-    var speed = parseInt(document.getElementById('opt-speed').value, 10) || 1;
-    var step = parseInt(document.getElementById('opt-step').value, 10) || 1;
-    var rate = parseFloat(document.getElementById('opt-rate').value) || 1.0;
-    ipc({{ cmd: 'options', speed: speed, step: step, tts_rate: rate, notice_url: document.getElementById('opt-url').value }});
-  }};
-  var tmSave = document.getElementById('tm-save');
-  if (tmSave) tmSave.onclick = function () {{
-    function secs(v) {{
-      if (!v) return 0;
-      var p = v.split(':');
-      var h = parseInt(p[0], 10) || 0, m = parseInt(p[1], 10) || 0, s = parseInt(p[2], 10) || 0;
-      return (h * 3600 + m * 60 + s) * 1000;
-    }}
-    ipc({{ cmd: 'timing', every_day: document.getElementById('tm-every').checked,
-      start: secs(document.getElementById('tm-start').value),
-      stop: secs(document.getElementById('tm-stop').value) }});
+
+  // 保存：收集全部页签表单并提交
+  var saveBtn = document.getElementById('set-save');
+  if (saveBtn) saveBtn.onclick = function () {{
+    var msg = {{
+      cmd: 'settings',
+      speed: Math.round(num('set-speed', PAYLOAD.speed)),
+      step: Math.round(num('set-step', PAYLOAD.step)),
+      tts_rate: num('set-rate', PAYLOAD.tts_rate),
+      notice_url: val('set-notice-url', ''),
+      timing_every_day: document.getElementById('set-timing-every').checked,
+      timing_start: timeToMs(val('set-timing-start', '')),
+      timing_stop: timeToMs(val('set-timing-stop', '')),
+      default_speed: Math.round(num('set-default-speed', PAYLOAD.default_speed)),
+      default_step: Math.round(num('set-default-step', PAYLOAD.default_step)),
+      default_tts_rate: num('set-default-rate', PAYLOAD.default_tts_rate),
+      speed_range: [Math.round(num('set-speed-min', PAYLOAD.speed_range[0])), Math.round(num('set-speed-max', PAYLOAD.speed_range[1]))],
+      step_range: [Math.round(num('set-step-min', PAYLOAD.step_range[0])), Math.round(num('set-step-max', PAYLOAD.step_range[1]))],
+      rate_range: [num('set-rate-min', PAYLOAD.rate_range[0]), num('set-rate-max', PAYLOAD.rate_range[1])],
+      reading_tick_ms: Math.max(1, Math.round(num('set-reading-tick', PAYLOAD.reading_tick_ms))),
+      check_tick_ms: Math.max(1, Math.round(num('set-check-tick', PAYLOAD.check_tick_ms))),
+      chapter_wait_secs: Math.round(num('set-chapter-wait', PAYLOAD.chapter_wait_secs)),
+      home_url: val('set-home-url', ''),
+      book_url_prefix: val('set-book-prefix', ''),
+      api_enabled: document.getElementById('set-api-enabled').checked,
+      api_host: val('set-api-host', ''),
+      api_port: Math.round(num('set-api-port', PAYLOAD.api_port)),
+      cdp_host: val('set-cdp-host', ''),
+      cdp_port: Math.round(num('set-cdp-port', PAYLOAD.cdp_port))
+    }};
+    ipc(msg);
   }};
 
   window.App = {{
     setTestResult: function (ok) {{
-      var tip = document.getElementById('dialog-tip');
+      var tip = document.getElementById('set-tip');
       if (!tip) return;
-      tip.className = ok ? 'ok' : 'bad';
+      tip.className = ok ? 'tip ok' : 'tip bad';
       tip.textContent = ok ? 'OK' : 'BAD';
     }}
   }};
@@ -521,5 +650,7 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
 </html>"#,
         app_name = text().app_name,
         body = body,
+        dialog_class = dialog_class,
+        payload = payload,
     )
 }

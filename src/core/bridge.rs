@@ -107,6 +107,60 @@ pub mod reader_action {
     pub const READING_FINISHED: i32 = 2;
 }
 
+/// 设置面板提交的表单数据：运行时偏好 + 高级配置（写回 config.yaml）。
+#[derive(Debug, Clone, Deserialize)]
+pub struct SettingsPayload {
+    // ---- 运行时偏好（WxReader.json） ----
+    /// 滚动速度。
+    pub speed: i32,
+    /// 速度调节步幅。
+    pub step: i32,
+    /// 听读语速。
+    pub tts_rate: f64,
+    /// 读完通知 GET 接口。
+    pub notice_url: String,
+    /// 定时阅读：是否每天生效。
+    pub timing_every_day: bool,
+    /// 定时开始时间（当天毫秒数）。
+    pub timing_start: i64,
+    /// 定时结束时间（当天毫秒数）。
+    pub timing_stop: i64,
+
+    // ---- 高级配置（config.yaml） ----
+    /// 默认滚动速度。
+    pub default_speed: i32,
+    /// 默认速度步幅。
+    pub default_step: i32,
+    /// 默认听读语速。
+    pub default_tts_rate: f64,
+    /// 速度允许区间 [min, max]。
+    pub speed_range: [i32; 2],
+    /// 步幅允许区间 [min, max]。
+    pub step_range: [i32; 2],
+    /// 语速允许区间 [min, max]。
+    pub rate_range: [f64; 2],
+    /// 自动阅读滚动节拍（毫秒）。
+    pub reading_tick_ms: u64,
+    /// 定时检查节拍（毫秒）。
+    pub check_tick_ms: u64,
+    /// 翻章后等待新章正文就绪的秒数。
+    pub chapter_wait_secs: u64,
+    /// 首页地址。
+    pub home_url: String,
+    /// 阅读页地址前缀。
+    pub book_url_prefix: String,
+    /// 本地 API 开关。
+    pub api_enabled: bool,
+    /// 本地 API 监听地址。
+    pub api_host: String,
+    /// 本地 API 端口。
+    pub api_port: u16,
+    /// CDP 调试地址。
+    pub cdp_host: String,
+    /// CDP 调试端口。
+    pub cdp_port: u16,
+}
+
 /// IPC 消息体。
 #[derive(Debug, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
@@ -142,6 +196,8 @@ pub enum IpcMessage {
     ChapterText { text: String },
     /// 当前章朗读结束（用于逐章连读自动翻章）。
     TtsFinished,
+    /// 设置面板提交（偏好 + 高级配置）。
+    Settings(SettingsPayload),
 }
 
 /// 解析 IPC 文本消息。

@@ -300,6 +300,7 @@ impl App {
             IpcMessage::CloseDialog => self.close_dialog(),
             IpcMessage::ChapterText { text } => self.save_captured_text(&text),
             IpcMessage::TtsFinished => self.on_tts_finished(),
+            IpcMessage::Settings(p) => self.apply_settings(p),
         }
     }
 
