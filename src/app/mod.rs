@@ -146,7 +146,7 @@ pub fn run(settings: AppConfig) {
     let scripts = ScriptRegistry::load(&settings);
     crate::core::log::info(&format!("加载用户脚本 {} 个", scripts.iter().count()));
     let store = ScriptStore::new(scripts.scripts_dir().to_path_buf());
-    let userscript_js = runtime::assemble(&scripts, &store, &start_url);
+    let userscript_js = runtime::assemble(&scripts, &store, &settings, &start_url);
     let init_script = format!("{}\n{}", reader::initialization_script(), userscript_js);
 
     let reader_proxy = proxy.clone();
@@ -348,9 +348,14 @@ impl App {
                 _ => {}
             },
             IpcMessage::GmClipboard { script, text } => {
-                // 宿主剪贴板写入后续接入；先在状态栏提示脚本请求。
-                crate::core::log::warn(&format!("[脚本 {script}] 请求复制到剪贴板（宿主剪贴板待接入）"));
-                self.status_text = format!("[脚本 {script}] 复制到剪贴板：{}", text);
+                let ok = crate::platform::clipboard::set_text(&text);
+                if ok {
+                    crate::core::log::info(&format!("[脚本 {script}] 已写入剪贴板"));
+                    self.status_text = format!("[脚本 {script}] 已复制到剪贴板");
+                } else {
+                    crate::core::log::warn(&format!("[脚本 {script}] 写入剪贴板失败"));
+                    self.status_text = format!("[脚本 {script}] 剪贴板写入失败");
+                }
                 self.refresh_shell();
             }
             IpcMessage::GmMenu { script, op, id, text } => match op.as_str() {
