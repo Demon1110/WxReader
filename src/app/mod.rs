@@ -145,6 +145,7 @@ pub fn run(settings: AppConfig) {
 
     // 第三方用户脚本注册表与键值存储；装配匹配当前页面的脚本。
     let scripts = ScriptRegistry::load(&settings);
+    crate::core::log::info(&format!("加载用户脚本 {} 个", scripts.iter().count()));
     let store = ScriptStore::new(scripts.scripts_dir().to_path_buf());
     let userscript_js = runtime::assemble(&scripts, &store, &start_url);
     let init_script = format!("{}\n{}", reader::initialization_script(), userscript_js);
@@ -332,8 +333,9 @@ impl App {
             }
             IpcMessage::TestApi { url } => {
                 let proxy_clone = self.proxy.clone();
+                let ua = self.settings.userscript.user_agent.clone();
                 std::thread::spawn(move || {
-                    let ok = crate::core::notify::http_get(&url);
+                    let ok = crate::core::notify::http_get(&url, &ua);
                     let _ = proxy_clone.send_event(AppEvent::TestApiResult(ok));
                 });
             }
@@ -348,6 +350,7 @@ impl App {
             },
             IpcMessage::GmClipboard { script, text } => {
                 // 宿主剪贴板写入后续接入；先在状态栏提示脚本请求。
+                crate::core::log::warn(&format!("[脚本 {script}] 请求复制到剪贴板（宿主剪贴板待接入）"));
                 self.status_text = format!("[脚本 {script}] 复制到剪贴板：{}", text);
                 self.refresh_shell();
             }
@@ -361,6 +364,7 @@ impl App {
                 _ => {}
             },
             IpcMessage::GmError { script, message } => {
+                crate::core::log::error(&format!("[脚本 {script}] {message}"));
                 self.status_text = format!("[脚本 {script}] {}", message);
                 self.refresh_shell();
             }
@@ -374,10 +378,19 @@ impl App {
                     timeout,
                     response_type,
                     anonymous,
+                    user_agent: self.settings.userscript.user_agent.clone(),
                 });
                 let proxy = self.proxy.clone();
                 std::thread::spawn(move || {
                     let outcome = xhr::perform(&req);
+                    match &outcome {
+                        GmXhrOutcome::Err { error } => {
+                            crate::core::log::error(&format!("[XHR {}] {}", req.id, error))
+                        }
+                        GmXhrOutcome::Ok(resp) => {
+                            crate::core::log::info(&format!("[XHR {}] HTTP {}", req.id, resp.status))
+                        }
+                    }
                     let _ = proxy.send_event(AppEvent::GmXhrDone {
                         id: req.id.clone(),
                         outcome,

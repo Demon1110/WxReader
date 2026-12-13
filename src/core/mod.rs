@@ -5,5 +5,6 @@
 pub mod bridge;
 pub mod config;
 pub mod i18n;
+pub mod log;
 pub mod notify;
 pub mod settings;

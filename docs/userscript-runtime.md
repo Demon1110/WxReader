@@ -171,7 +171,12 @@ userscript:
   allow_bare_js: false          # 允许无元数据的纯 JS 注入
   allow_remote_require: false   # 允许 @require/@resource 远程下载
   default_grant: []             # 未声明 @grant 时默认开放的 GM 方法集
+  user_agent: "WxReader/0.1"    # 跨域请求 User-Agent；留空不主动设置
 ```
+
+### 运行日志
+
+应用启动即初始化文件日志，追加写入运行目录 `logs/wxreader.log`，每行带本地时间戳与级别（`INFO` / `WARN` / `ERROR`）；脚本错误、XHR 成败与脚本加载数量均会记录。
 
 ## 12. 落地里程碑
 

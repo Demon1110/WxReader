@@ -26,3 +26,6 @@ rustc-ice-*.txt
 
 # 打包产物（scripts/package-windows.ps1 与发布流水线都写到这里）
 dist/
+
+# 运行时文件日志（运行目录 logs/wxreader.log）
+logs/
