@@ -15,19 +15,11 @@ use wry::{PageLoadEvent, Rect, WebView, WebViewBuilder};
 use crate::core::bridge::{self, ActionKind, IpcMessage};
 use crate::core::config::Preferences;
 use crate::core::i18n::text;
+use crate::core::settings::AppConfig;
 use crate::platform::tray;
 use crate::web::assets;
 use crate::web::reader::{self, ReaderView};
 use crate::web::shell;
-
-/// 工具栏高度（逻辑像素）。
-const TOOLBAR_HEIGHT: f64 = 54.0;
-/// 状态栏高度（逻辑像素）。
-const STATUSBAR_HEIGHT: f64 = 28.0;
-/// 自动阅读节拍（毫秒），对齐原 `MS_AUTO`。
-const READING_TICK_MS: u64 = 85;
-/// 定时检查节拍（毫秒）。
-const TIMING_TICK_MS: u64 = 100;
 
 /// 应用自定义事件。
 pub enum AppEvent {
@@ -51,6 +43,8 @@ pub enum AppEvent {
 
 /// 应用状态与句柄集合。
 struct App {
+    /// 全局静态配置（窗口/布局/节拍/CDP/阅读参数）。
+    settings: AppConfig,
     proxy: EventLoopProxy<AppEvent>,
     prefs: Preferences,
     window: Window,
@@ -91,17 +85,18 @@ fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
 }
 
 /// 程序入口。
-pub fn run() {
+pub fn run(settings: AppConfig) {
     let mut builder = EventLoopBuilder::<AppEvent>::with_user_event();
     let event_loop = builder.build();
     let proxy = event_loop.create_proxy();
 
-    let prefs = Preferences::load();
+    let prefs = Preferences::load(&settings);
+    let min = settings.window.min_size;
     let (x, y, w, h) = (
         prefs.win_rect[0],
         prefs.win_rect[1],
-        prefs.win_rect[2].max(640),
-        prefs.win_rect[3].max(480),
+        prefs.win_rect[2].max(min.width as i32),
+        prefs.win_rect[3].max(min.height as i32),
     );
 
     let window_icon = assets::app_icon_rgba()
@@ -110,7 +105,7 @@ pub fn run() {
     let window = WindowBuilder::new()
         .with_title(text().app_name)
         .with_inner_size(tao::dpi::LogicalSize::new(w as f64, h as f64))
-        .with_min_inner_size(tao::dpi::LogicalSize::new(640.0, 480.0))
+        .with_min_inner_size(tao::dpi::LogicalSize::new(min.width, min.height))
         .with_position(tao::dpi::LogicalPosition::new(x as f64, y as f64))
         .with_window_icon(window_icon)
         .build(&event_loop)
@@ -118,7 +113,7 @@ pub fn run() {
 
     // 内容 WebView：微信读书页面（先创建，位于最下层）。
     let start_url = if prefs.latest_url.starts_with("chrome-error://") {
-        reader::HOME_PAGE.to_string()
+        settings.reader.home_url.clone()
     } else {
         prefs.latest_url.clone()
     };
@@ -152,13 +147,18 @@ pub fn run() {
 
     let tray = tray::build(proxy.clone());
 
+    let reading_tick = settings.timing.reading_tick_ms;
+    let check_tick = settings.timing.check_tick_ms;
+    let book_prefix = settings.reader.book_url_prefix.clone();
+
     let mut app = App {
+        settings,
         proxy: proxy.clone(),
         prefs,
         window,
         toolbar,
         statusbar,
-        reader: ReaderView::new(reader_webview),
+        reader: ReaderView::new(reader_webview, book_prefix),
         dialog: None,
         status_text: String::new(),
         listening: false,
@@ -173,13 +173,13 @@ pub fn run() {
     // 自动阅读节拍线程。
     let reading_proxy = proxy.clone();
     std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(READING_TICK_MS));
+        std::thread::sleep(Duration::from_millis(reading_tick));
         let _ = reading_proxy.send_event(AppEvent::ReadingTick);
     });
     // 定时检查节拍线程。
     let timing_proxy = proxy.clone();
     std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(TIMING_TICK_MS));
+        std::thread::sleep(Duration::from_millis(check_tick));
         let _ = timing_proxy.send_event(AppEvent::TimingTick);
     });
 
@@ -259,9 +259,9 @@ impl App {
                 tts_rate,
                 notice_url,
             } => {
-                self.prefs.speed = Preferences::clamp_speed(speed);
-                self.prefs.step = Preferences::clamp_step(step);
-                self.prefs.tts_rate = Preferences::clamp_rate(tts_rate);
+                self.prefs.speed = self.settings.reader.clamp_speed(speed);
+                self.prefs.step = self.settings.reader.clamp_step(step);
+                self.prefs.tts_rate = self.settings.reader.clamp_rate(tts_rate);
                 self.prefs.notice_url = notice_url;
                 let _ = self.prefs.save();
                 self.close_dialog();

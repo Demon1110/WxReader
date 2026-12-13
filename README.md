@@ -21,7 +21,7 @@
 | [wry](https://github.com/tauri-apps/wry) | 跨平台 WebView（工具栏条/状态栏条/内容页/按需弹窗多个子 WebView） |
 | [tray-icon](https://github.com/tauri-apps/tray-icon) | 系统托盘与右键菜单（muda） |
 | [rfd](https://github.com/PolyMeilex/rfd) | 原生文件保存对话框 |
-| [serde / serde_json](https://serde.rs) | 配置序列化 |
+| [serde / serde_json / serde_yaml](https://serde.rs) | 配置与 IPC 序列化 |
 | [reqwest](https://github.com/seanmonstar/reqwest) | 读完通知 GET 请求 |
 | [include_dir](https://crates.io/crates/include_dir) | 编译期将 `resources` 打包进可执行文件 |
 
@@ -60,28 +60,49 @@ Windows 为主目标平台，代码结构预留跨平台能力；非 Windows 下
 
 ## 配置文件
 
-配置存放于系统配置目录下的 `WxReader/WxReader.json`：
+配置目录：`dirs::config_dir()/WxReader`，包含两类文件：
 
-- 配置目录：`dirs::config_dir()/WxReader`
-- 文件：`WxReader.json`
+### 全局静态配置 `config.yaml`
 
-键名与原 Python 版本保持一致，便于迁移旧配置。
+可调参的默认值与行为阈值，编译期内嵌一份模板作为兜底；首次启动若配置目录缺失，会自动落盘一份模板。修改后重启生效，缺失或留空的字段回退内置默认。
+
+主要分组：
+
+- `window`：首次启动默认位置/尺寸、窗口最小尺寸。
+- `layout`：工具栏、状态栏高度。
+- `timing`：自动阅读节拍、定时检查节拍、翻章等待秒数。
+- `cdp`：调试端口地址/端口、连接与读取超时、目录展开等待、鼠标点击间隔。
+- `reader`：首页与阅读页前缀、默认速度/步幅/语速及各自允许区间。
+
+### 运行时偏好 `WxReader.json`
+
+随使用改动、即时落盘的状态：窗口位置尺寸、最近访问页面、当前速度/步幅/语速、通知接口、定时设置等。键名与原 Python 版本保持一致，便于迁移旧配置。
 
 ## 目录结构
 
 ```
 src/
-├── main.rs      # 入口，模块声明
-├── app.rs       # 主事件循环、多 WebView 管理、状态与动作分发、定时器
-├── bridge.rs    # IPC 消息定义、动作枚举、快捷键映射
-├── config.rs    # 配置持久化与默认值
-├── shell.rs     # 工具栏条、状态栏条、按需弹窗页面的 HTML/CSS/JS
-├── reader.rs    # 内容 WebView 封装、注入垫片与脚本
-├── tray.rs      # 系统托盘与右键菜单
-├── notify.rs    # 通知 GET 请求与提示音
-├── assets.rs    # 编译期内嵌资源的读取（图标/HTML/图片/脚本）
-└── i18n.rs     # 中文文案包
-resources/       # 图标、HTML、收款码、注入脚本等静态资源
+├── main.rs            # 入口：加载全局配置、注入 CDP、启动事件循环
+├── app/               # 应用装配与事件处理
+│   ├── mod.rs         # 主窗口、多 WebView 装配、事件循环与 IPC 分发
+│   ├── action.rs      # 行为方法：自动阅读、听读连读、翻章、弹窗、笔记导出
+│   └── layout.rs      # 子 WebView 矩形排布与状态推送
+├── core/              # 无界面核心逻辑
+│   ├── bridge.rs      # IPC 消息定义、动作枚举、快捷键映射
+│   ├── config.rs      # 运行时偏好持久化与默认兜底
+│   ├── settings.rs    # 全局 YAML 配置加载与区间钳制
+│   ├── i18n.rs        # 中文文案包
+│   └── notify.rs      # 通知 GET 请求与提示音
+├── web/               # 界面与内嵌资源
+│   ├── assets.rs      # 编译期内嵌资源读取（图标/HTML/图片/脚本）
+│   ├── reader.rs      # 内容 WebView 封装、注入垫片与脚本
+│   └── shell.rs       # 工具栏条、状态栏条、按需弹窗页面 HTML/CSS/JS
+└── platform/          # 平台能力
+    ├── cdp.rs         # CDP 调试连接与原生输入事件注入
+    └── tray.rs        # 系统托盘与右键菜单
+
+config/default.yaml    # 全局配置模板（编译期内嵌兜底）
+resources/             # 图标、HTML、收款码、注入脚本等静态资源
 ```
 
 ## 架构说明

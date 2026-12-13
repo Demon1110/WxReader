@@ -20,7 +20,7 @@ impl App {
             ActionKind::Help => self.open_dialog("help", None),
             ActionKind::About => self.open_dialog("about", None),
             ActionKind::Sponsor => self.open_dialog("sponsor", None),
-            ActionKind::Home => self.reader.load_home(),
+            ActionKind::Home => self.reader.load_home(&self.settings.reader.home_url),
             ActionKind::Refresh => {
                 self.listening = false;
                 self.pending_next = false;
@@ -47,22 +47,32 @@ impl App {
             ActionKind::Listen => self.toggle_listen(),
             ActionKind::Fullscreen => self.toggle_fullscreen(),
             ActionKind::Options => {
+                let r = &self.settings.reader;
                 let payload = json!({
                     "speed": self.prefs.speed,
                     "step": self.prefs.step,
                     "tts_rate": self.prefs.tts_rate,
                     "notice_url": self.prefs.notice_url,
+                    "speed_range": r.speed_range,
+                    "step_range": r.step_range,
+                    "rate_range": r.tts_rate_range,
                 });
                 self.open_dialog("options", Some(payload));
             }
             ActionKind::SpeedDown => {
-                self.prefs.speed = Preferences::clamp_speed(self.prefs.speed - self.prefs.step);
+                self.prefs.speed = self
+                    .settings
+                    .reader
+                    .clamp_speed(self.prefs.speed - self.prefs.step);
                 let _ = self.prefs.save();
                 self.reader.do_scroll(self.prefs.speed);
                 self.refresh_shell();
             }
             ActionKind::SpeedUp => {
-                self.prefs.speed = Preferences::clamp_speed(self.prefs.speed + self.prefs.step);
+                self.prefs.speed = self
+                    .settings
+                    .reader
+                    .clamp_speed(self.prefs.speed + self.prefs.step);
                 let _ = self.prefs.save();
                 self.reader.do_scroll(self.prefs.speed);
                 self.refresh_shell();
@@ -122,9 +132,10 @@ impl App {
         self.listening = false;
         self.flipping = true;
         let proxy = self.proxy.clone();
+        let wait_secs = self.settings.timing.chapter_wait_secs;
         std::thread::spawn(move || {
             crate::platform::cdp::send_next_chapter_key();
-            std::thread::sleep(Duration::from_secs(6));
+            std::thread::sleep(Duration::from_secs(wait_secs));
             let _ = proxy.send_event(AppEvent::FlipDone);
         });
         self.refresh_shell();

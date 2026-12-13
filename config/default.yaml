@@ -1,0 +1,56 @@
+# WxReader 全局配置。
+# 修改后重启应用生效。首次启动会在系统配置目录生成一份本文件，
+# 缺失或留空的字段自动回退到内置默认值。
+
+window:
+  # 首次启动时的窗口位置与尺寸（逻辑像素）。
+  default:
+    x: 640
+    y: 480
+    width: 640
+    height: 480
+  # 窗口允许的最小尺寸。
+  min_size:
+    width: 640
+    height: 480
+
+layout:
+  # 顶部工具栏高度（逻辑像素）。
+  toolbar_height: 54
+  # 底部状态栏高度（逻辑像素）。
+  statusbar_height: 28
+
+timing:
+  # 自动阅读滚动节拍（毫秒），越小滚得越快。
+  reading_tick_ms: 85
+  # 定时阅读检查节拍（毫秒）。
+  check_tick_ms: 100
+  # 翻章后等待新章正文就绪的秒数（兜底解锁翻章锁定）。
+  chapter_wait_secs: 6
+
+cdp:
+  # WebView2 远程调试端口监听地址。
+  host: 127.0.0.1
+  port: 9223
+  # 连接调试端口超时（秒）。
+  connect_timeout_secs: 2
+  # 调试 WebSocket 读取超时（秒）。
+  read_timeout_secs: 3
+  # 目录面板未展开时，点击开关后的等待时长（毫秒）。
+  catalog_open_wait_ms: 1200
+  # 鼠标按下与抬起之间的间隔（毫秒）。
+  click_interval_ms: 120
+
+reader:
+  # 首页与阅读页地址前缀。
+  home_url: "https://weread.qq.com/"
+  book_url_prefix: "https://weread.qq.com/web/reader/"
+  # 默认滚动速度与允许区间 [min, max]。
+  default_speed: 1
+  speed_range: [1, 100]
+  # 默认速度调节步幅与允许区间 [min, max]。
+  default_step: 1
+  step_range: [1, 10]
+  # 默认听读语速（1.0 为正常语速）与允许区间 [min, max]。
+  default_tts_rate: 1.0
+  tts_rate_range: [0.5, 2.0]

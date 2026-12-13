@@ -1,0 +1,317 @@
+//! 全局静态配置（YAML）。
+//!
+//! 与随运行时改动、即时落盘的 [`Preferences`](crate::core::config::Preferences)
+//! 不同，本模块承载可调参的默认值与行为阈值：窗口尺寸、布局高度、节拍、
+//! CDP 连接参数、阅读速度/步幅/语速区间等。
+//!
+//! 加载顺序：优先读取系统配置目录下的 `config.yaml`；文件缺失、损坏或字段
+//! 留空时回退到编译期内嵌的 [`default.yaml`]，并在配置目录落盘一份模板便于修改。
+
+use serde::Deserialize;
+use std::fs;
+use std::path::PathBuf;
+
+use include_dir::{include_dir, Dir};
+
+/// 编译期内嵌的默认配置模板。
+static DEFAULT_CONFIG: Dir = include_dir!("$CARGO_MANIFEST_DIR/config");
+
+fn default_yaml() -> &'static str {
+    DEFAULT_CONFIG
+        .get_file("default.yaml")
+        .and_then(|f| f.contents_utf8())
+        .unwrap_or("")
+}
+
+/// 窗口相关配置。
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct WindowConfig {
+    /// 首次启动默认位置与尺寸。
+    #[serde(default)]
+    pub default: RectCfg,
+    /// 窗口允许的最小尺寸。
+    #[serde(default)]
+    pub min_size: SizeCfg,
+}
+
+/// 矩形位置与尺寸（逻辑像素）。
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct RectCfg {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// 二维尺寸（逻辑像素）。
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct SizeCfg {
+    pub width: f64,
+    pub height: f64,
+}
+
+/// 外壳布局高度配置。
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct LayoutConfig {
+    /// 顶部工具栏高度（逻辑像素）。
+    #[serde(default = "default_toolbar_height")]
+    pub toolbar_height: f64,
+    /// 底部状态栏高度（逻辑像素）。
+    #[serde(default = "default_statusbar_height")]
+    pub statusbar_height: f64,
+}
+
+/// 节拍与翻章等待配置。
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct TimingConfig {
+    /// 自动阅读滚动节拍（毫秒）。
+    #[serde(default = "default_reading_tick_ms")]
+    pub reading_tick_ms: u64,
+    /// 定时阅读检查节拍（毫秒）。
+    #[serde(default = "default_check_tick_ms")]
+    pub check_tick_ms: u64,
+    /// 翻章后等待新章正文就绪的秒数。
+    #[serde(default = "default_chapter_wait_secs")]
+    pub chapter_wait_secs: u64,
+}
+
+/// CDP 调试连接配置。
+#[derive(Debug, Clone, Deserialize)]
+pub struct CdpConfig {
+    /// 调试端口监听地址。
+    #[serde(default = "default_cdp_host")]
+    pub host: String,
+    /// 调试端口。
+    #[serde(default = "default_cdp_port")]
+    pub port: u16,
+    /// 连接超时（秒）。
+    #[serde(default = "default_connect_timeout_secs")]
+    pub connect_timeout_secs: u64,
+    /// WebSocket 读取超时（秒）。
+    #[serde(default = "default_read_timeout_secs")]
+    pub read_timeout_secs: u64,
+    /// 目录展开等待时长（毫秒）。
+    #[serde(default = "default_catalog_open_wait_ms")]
+    pub catalog_open_wait_ms: u64,
+    /// 鼠标按下/抬起间隔（毫秒）。
+    #[serde(default = "default_click_interval_ms")]
+    pub click_interval_ms: u64,
+}
+
+/// 阅读行为参数与区间配置。
+#[derive(Debug, Clone, Deserialize)]
+pub struct ReaderConfig {
+    /// 首页地址。
+    #[serde(default = "default_home_url")]
+    pub home_url: String,
+    /// 阅读页地址前缀。
+    #[serde(default = "default_book_prefix")]
+    pub book_url_prefix: String,
+    /// 默认滚动速度。
+    #[serde(default = "default_speed")]
+    pub default_speed: i32,
+    /// 速度允许区间 [min, max]。
+    #[serde(default = "default_speed_range")]
+    pub speed_range: [i32; 2],
+    /// 默认速度调节步幅。
+    #[serde(default = "default_step")]
+    pub default_step: i32,
+    /// 步幅允许区间 [min, max]。
+    #[serde(default = "default_step_range")]
+    pub step_range: [i32; 2],
+    /// 默认听读语速（1.0 为正常语速）。
+    #[serde(default = "default_rate")]
+    pub default_tts_rate: f64,
+    /// 语速允许区间 [min, max]。
+    #[serde(default = "default_rate_range")]
+    pub tts_rate_range: [f64; 2],
+}
+
+/// 全局配置根结构。
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AppConfig {
+    #[serde(default)]
+    pub window: WindowConfig,
+    #[serde(default)]
+    pub layout: LayoutConfig,
+    #[serde(default)]
+    pub timing: TimingConfig,
+    #[serde(default)]
+    pub cdp: CdpConfig,
+    #[serde(default)]
+    pub reader: ReaderConfig,
+}
+
+// ---- 默认值（对齐重构前硬编码） ----
+
+fn default_toolbar_height() -> f64 {
+    54.0
+}
+fn default_statusbar_height() -> f64 {
+    28.0
+}
+fn default_reading_tick_ms() -> u64 {
+    85
+}
+fn default_check_tick_ms() -> u64 {
+    100
+}
+fn default_chapter_wait_secs() -> u64 {
+    6
+}
+fn default_cdp_host() -> String {
+    "127.0.0.1".to_string()
+}
+fn default_cdp_port() -> u16 {
+    9223
+}
+fn default_connect_timeout_secs() -> u64 {
+    2
+}
+fn default_read_timeout_secs() -> u64 {
+    3
+}
+fn default_catalog_open_wait_ms() -> u64 {
+    1200
+}
+fn default_click_interval_ms() -> u64 {
+    120
+}
+fn default_home_url() -> String {
+    "https://weread.qq.com/".to_string()
+}
+fn default_book_prefix() -> String {
+    "https://weread.qq.com/web/reader/".to_string()
+}
+fn default_speed() -> i32 {
+    1
+}
+fn default_speed_range() -> [i32; 2] {
+    [1, 100]
+}
+fn default_step() -> i32 {
+    1
+}
+fn default_step_range() -> [i32; 2] {
+    [1, 10]
+}
+fn default_rate() -> f64 {
+    1.0
+}
+fn default_rate_range() -> [f64; 2] {
+    [0.5, 2.0]
+}
+
+impl Default for RectCfg {
+    fn default() -> Self {
+        Self {
+            x: 640,
+            y: 880,
+            width: 640,
+            height: 480,
+        }
+    }
+}
+
+impl Default for SizeCfg {
+    fn default() -> Self {
+        Self {
+            width: 640.0,
+            height: 480.0,
+        }
+    }
+}
+
+impl Default for LayoutConfig {
+    fn default() -> Self {
+        Self {
+            toolbar_height: default_toolbar_height(),
+            statusbar_height: default_statusbar_height(),
+        }
+    }
+}
+
+impl Default for TimingConfig {
+    fn default() -> Self {
+        Self {
+            reading_tick_ms: default_reading_tick_ms(),
+            check_tick_ms: default_check_tick_ms(),
+            chapter_wait_secs: default_chapter_wait_secs(),
+        }
+    }
+}
+
+impl Default for CdpConfig {
+    fn default() -> Self {
+        Self {
+            host: default_cdp_host(),
+            port: default_cdp_port(),
+            connect_timeout_secs: default_connect_timeout_secs(),
+            read_timeout_secs: default_read_timeout_secs(),
+            catalog_open_wait_ms: default_catalog_open_wait_ms(),
+            click_interval_ms: default_click_interval_ms(),
+        }
+    }
+}
+
+impl Default for ReaderConfig {
+    fn default() -> Self {
+        Self {
+            home_url: default_home_url(),
+            book_url_prefix: default_book_prefix(),
+            default_speed: default_speed(),
+            speed_range: default_speed_range(),
+            default_step: default_step(),
+            step_range: default_step_range(),
+            default_tts_rate: default_rate(),
+            tts_rate_range: default_rate_range(),
+        }
+    }
+}
+
+impl ReaderConfig {
+    /// 速度限制在配置区间内。
+    pub fn clamp_speed(&self, v: i32) -> i32 {
+        v.clamp(self.speed_range[0], self.speed_range[1])
+    }
+
+    /// 步幅限制在配置区间内。
+    pub fn clamp_step(&self, v: i32) -> i32 {
+        v.clamp(self.step_range[0], self.step_range[1])
+    }
+
+    /// 语速限制在配置区间内。
+    pub fn clamp_rate(&self, v: f64) -> f64 {
+        v.clamp(self.tts_rate_range[0], self.tts_rate_range[1])
+    }
+}
+
+impl AppConfig {
+    /// 配置文件所在目录（与用户偏好同目录）。
+    pub fn config_dir() -> PathBuf {
+        let base = dirs::config_dir()
+            .or_else(|| dirs::home_dir().map(|h| h.join(".config")))
+            .unwrap_or_else(|| PathBuf::from("."));
+        base.join("WxReader")
+    }
+
+    /// 全局配置文件完整路径。
+    pub fn config_path() -> PathBuf {
+        Self::config_dir().join("config.yaml")
+    }
+
+    /// 加载全局配置；缺失或损坏时回退内置默认并落盘模板。
+    pub fn load() -> Self {
+        let path = Self::config_path();
+        let text = fs::read_to_string(&path).unwrap_or_default();
+
+        if text.trim().is_empty() {
+            // 首次启动：把内嵌模板写到配置目录，便于用户后续修改。
+            let _ = fs::create_dir_all(Self::config_dir());
+            let _ = fs::write(&path, default_yaml());
+            return AppConfig::default();
+        }
+
+        serde_yaml::from_str::<AppConfig>(&text).unwrap_or_default()
+    }
+}

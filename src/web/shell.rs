@@ -306,11 +306,11 @@ fn dialog_body(kind: &str, payload: &serde_json::Value) -> String {
         "options" => format!(
             r#"<h3>{options_title}</h3>
 <div class="row"><label>{opt_speed}</label>
-  <input type="number" id="opt-speed" min="1" max="100" value="{speed}" title="{opt_speed_tip}"></div>
+  <input type="number" id="opt-speed" min="{speed_min}" max="{speed_max}" value="{speed}" title="{opt_speed_tip}"></div>
 <div class="row"><label>{opt_step}</label>
-  <input type="number" id="opt-step" min="1" max="10" value="{step}" title="{opt_step_tip}"></div>
+  <input type="number" id="opt-step" min="{step_min}" max="{step_max}" value="{step}" title="{opt_step_tip}"></div>
 <div class="row"><label>{opt_rate}</label>
-  <input type="number" id="opt-rate" min="0.5" max="2" step="0.1" value="{rate}" title="{opt_rate_tip}"></div>
+  <input type="number" id="opt-rate" min="{rate_min}" max="{rate_max}" step="0.1" value="{rate}" title="{opt_rate_tip}"></div>
 <div class="row"><label>{opt_notice}</label>
   <input type="text" id="opt-url" placeholder="{opt_placeholder}" value="{notice_url}">
   <button class="btn" id="opt-test">{opt_test}</button></div>
@@ -333,6 +333,30 @@ fn dialog_body(kind: &str, payload: &serde_json::Value) -> String {
                 .get("tts_rate")
                 .and_then(|v| v.as_f64())
                 .unwrap_or(1.0),
+            speed_min = payload
+                .get("speed_range")
+                .and_then(|v| v[0].as_i64())
+                .unwrap_or(1),
+            speed_max = payload
+                .get("speed_range")
+                .and_then(|v| v[1].as_i64())
+                .unwrap_or(100),
+            step_min = payload
+                .get("step_range")
+                .and_then(|v| v[0].as_i64())
+                .unwrap_or(1),
+            step_max = payload
+                .get("step_range")
+                .and_then(|v| v[1].as_i64())
+                .unwrap_or(10),
+            rate_min = payload
+                .get("rate_range")
+                .and_then(|v| v[0].as_f64())
+                .unwrap_or(0.5),
+            rate_max = payload
+                .get("rate_range")
+                .and_then(|v| v[1].as_f64())
+                .unwrap_or(2.0),
             notice_url = esc(payload
                 .get("notice_url")
                 .and_then(|v| v.as_str())

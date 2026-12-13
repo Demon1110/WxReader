@@ -6,11 +6,6 @@
 use crate::web::assets;
 use wry::WebView;
 
-/// 微信读书首页地址。
-pub const HOME_PAGE: &str = "https://weread.qq.com";
-/// 阅读页地址前缀。
-pub const BOOK_PAGE: &str = "https://weread.qq.com/web/reader/";
-
 /// 注入垫片：把原 Python 绑定方法转发到 Rust IPC。
 fn bridge_shim() -> String {
     r#"(function () {
@@ -47,23 +42,21 @@ pub fn initialization_script() -> String {
     format!("{}\n{}", bridge_shim(), assets::inject_script())
 }
 
-/// 判断是否为阅读页地址。
-pub fn is_book_url(url: &str) -> bool {
-    url.starts_with(BOOK_PAGE)
-}
-
 /// 内容 WebView 包装。
 pub struct ReaderView {
     webview: WebView,
     /// 页面是否已加载完成（对齐原 `ClientHandler.is_ready`）。
     ready: bool,
+    /// 阅读页地址前缀（来自全局配置 `reader.book_url_prefix`）。
+    book_prefix: String,
 }
 
 impl ReaderView {
-    pub fn new(webview: WebView) -> Self {
+    pub fn new(webview: WebView, book_prefix: String) -> Self {
         Self {
             webview,
             ready: false,
+            book_prefix,
         }
     }
 
@@ -80,9 +73,14 @@ impl ReaderView {
         self.webview.url().unwrap_or_default()
     }
 
+    /// 判断是否为阅读页地址。
+    pub fn is_book_url(&self, url: &str) -> bool {
+        url.starts_with(&self.book_prefix)
+    }
+
     /// 是否处于阅读页。
     pub fn is_reading(&self) -> bool {
-        is_book_url(&self.url())
+        self.is_book_url(&self.url())
     }
 
     /// 执行 JS。
@@ -91,8 +89,8 @@ impl ReaderView {
     }
 
     /// 回到首页。
-    pub fn load_home(&self) {
-        let _ = self.webview.load_url(HOME_PAGE);
+    pub fn load_home(&self, home_url: &str) {
+        let _ = self.webview.load_url(home_url);
     }
 
     /// 刷新页面。
@@ -120,7 +118,7 @@ impl ReaderView {
         self.eval("exportNotes();");
     }
 
-    /// 设置听读语速（0.5–2.0）。
+    /// 设置听读语速（区间见全局配置 `reader.tts_rate_range`）。
     pub fn set_tts_rate(&self, rate: f64) {
         self.eval(&format!("ttsSetRate({rate});"));
     }

@@ -7,14 +7,25 @@
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-/// 调试端口（与启动环境变量一致）。
-const CDP_PORT: u16 = 9223;
-const CDP_HOST: &str = "127.0.0.1";
+use crate::core::settings::CdpConfig;
+
+/// CDP 调试连接配置（由全局 YAML 注入）。
+static CDP: OnceLock<CdpConfig> = OnceLock::new();
+
+/// 注入全局 CDP 配置（须在创建 WebView2 之前调用一次）。
+pub fn init(cfg: CdpConfig) {
+    let _ = CDP.set(cfg);
+}
+
+fn cfg() -> &'static CdpConfig {
+    CDP.get_or_init(CdpConfig::default)
+}
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -34,12 +45,12 @@ pub fn enable_debug_port() {
     {
         std::env::set_var(
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            format!("--remote-debugging-port={CDP_PORT}"),
+            format!("--remote-debugging-port={}", cfg().port),
         );
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = CDP_PORT;
+        let _ = cfg();
     }
 }
 
@@ -118,7 +129,7 @@ fn next_chapter_inner() -> Result<bool, String> {
             .and_then(|v| v.as_f64())
             .ok_or("missing btnY")?;
         mouse_click(&mut stream, bx, by)?;
-        std::thread::sleep(Duration::from_millis(1200));
+        std::thread::sleep(Duration::from_millis(cfg().catalog_open_wait_ms));
     }
 
     let coord = eval_value(&mut stream, LOCATE_NEXT_JS)?;
@@ -140,7 +151,7 @@ fn next_chapter_inner() -> Result<bool, String> {
 
 /// 取阅读内容页的 WebSocket 调试地址。
 fn reader_ws_url_inner() -> Result<String, String> {
-    let url = format!("http://{CDP_HOST}:{CDP_PORT}/json/list");
+    let url = format!("http://{}:{}/json/list", cfg().host, cfg().port);
     let client = reqwest::blocking::Client::builder()
         .no_proxy()
         .build()
@@ -163,17 +174,19 @@ fn connect_ws(ws_url: &str) -> std::io::Result<TcpStream> {
     let mut parts = rest.splitn(2, '/');
     let hostport = parts.next().unwrap_or("");
     let path = "/".to_string() + parts.next().unwrap_or("");
+    let fallback = cfg().port;
     let (host, port) = match hostport.rsplit_once(':') {
-        Some((h, p)) => (h.to_string(), p.parse::<u16>().unwrap_or(CDP_PORT)),
-        None => (hostport.to_string(), CDP_PORT),
+        Some((h, p)) => (h.to_string(), p.parse::<u16>().unwrap_or(fallback)),
+        None => (hostport.to_string(), fallback),
     };
 
     let addr = (host.as_str(), port)
         .to_socket_addrs()?
         .next()
         .ok_or_else(|| std::io::Error::other("resolve failed"))?;
-    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2))?;
-    stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+    let mut stream =
+        TcpStream::connect_timeout(&addr, Duration::from_secs(cfg().connect_timeout_secs))?;
+    stream.set_read_timeout(Some(Duration::from_secs(cfg().read_timeout_secs)))?;
 
     let key = handshake_key();
     let req = format!(
@@ -309,7 +322,7 @@ fn eval_value(stream: &mut TcpStream, js: &str) -> Result<Value, String> {
 fn mouse_click(stream: &mut TcpStream, x: f64, y: f64) -> Result<(), String> {
     mouse(stream, "mouseMoved", x, y, 0, 0)?;
     mouse(stream, "mousePressed", x, y, 1, 1)?;
-    std::thread::sleep(Duration::from_millis(120));
+    std::thread::sleep(Duration::from_millis(cfg().click_interval_ms));
     mouse(stream, "mouseReleased", x, y, 0, 1)?;
     Ok(())
 }
