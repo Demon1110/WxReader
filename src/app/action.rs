@@ -319,6 +319,19 @@ impl App {
         self.close_dialog();
         self.refresh_shell();
     }
+
+    /// 触发脚本经 `GM_registerMenuCommand` 注册的菜单命令；回调在页面垫片中执行。
+    #[allow(dead_code)]
+    pub(crate) fn trigger_menu_command(&mut self, id: &str) {
+        if !self.menu_commands.contains_key(id) {
+            return;
+        }
+        let key = serde_json::json!(id);
+        let js = format!(
+            "if (window.__wxMenu && window.__wxMenu[{key}]) {{ window.__wxMenu[{key}].fn(); }}"
+        );
+        self.reader.eval(&js);
+    }
 }
 
 /// 保证整数区间 `min <= max`，颠倒时交换两端。

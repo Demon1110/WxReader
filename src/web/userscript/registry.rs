@@ -33,6 +33,24 @@ pub struct RegisteredScript {
     pub error: Option<String>,
 }
 
+impl RegisteredScript {
+    /// 脚本稳定标识。
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// 解析后的元数据；裸脚本为 `None`。
+    pub fn manifest(&self) -> Option<&ScriptManifest> {
+        self.manifest.as_ref()
+    }
+
+    /// URL 匹配器。
+    #[allow(dead_code)]
+    pub fn matcher(&self) -> &UrlMatcher {
+        &self.matcher
+    }
+}
+
 /// 启停状态持久化结构：`id -> 是否启用`。
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct RegistryState {

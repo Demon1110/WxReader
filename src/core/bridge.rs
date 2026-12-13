@@ -5,6 +5,7 @@
 //! Rust 侧解析为 [`IpcMessage`] 后分发到对应动作。
 
 use serde::Deserialize;
+use serde_json::Value;
 
 /// 工具栏/快捷键动作，对齐原项目 `Menus.py` 的触发项。
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq, Hash)]
@@ -198,6 +199,24 @@ pub enum IpcMessage {
     TtsFinished,
     /// 设置面板提交（偏好 + 高级配置）。
     Settings(SettingsPayload),
+    /// 第三方脚本存储读写：`set` / `delete`。
+    GmStore {
+        script: String,
+        op: String,
+        key: String,
+        value: Option<Value>,
+    },
+    /// 第三方脚本请求写入剪贴板。
+    GmClipboard { script: String, text: String },
+    /// 第三方脚本菜单命令注册 / 注销。
+    GmMenu {
+        script: String,
+        op: String,
+        id: String,
+        text: String,
+    },
+    /// 第三方脚本执行异常上报。
+    GmError { script: String, message: String },
 }
 
 /// 解析 IPC 文本消息。

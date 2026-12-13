@@ -6,5 +6,8 @@
 pub mod manifest;
 pub mod matcher;
 pub mod registry;
+pub mod runtime;
+pub mod store;
 
 pub use registry::ScriptRegistry;
+pub use store::ScriptStore;

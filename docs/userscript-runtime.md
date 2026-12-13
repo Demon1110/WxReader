@@ -175,10 +175,22 @@ userscript:
 
 ## 12. 落地里程碑
 
-1. **解析与注册**：元数据解析、匹配器、目录扫描、注册表与启停持久化；先能加载脚本并在页面执行 `console.log` 级逻辑。
-2. **基础 GM API**：存储、`addStyle`、菜单命令、剪贴板、`GM_info`；脚本独立作用域与错误捕获。
-3. **跨域请求**：`GM_xmlhttpRequest` 宿主实现 + IPC 回调链路；资源读取。
-4. **管理界面与样例**：脚本列表/启停/重载面板，随包示例脚本，补齐文档与脚本开发说明。
+1. **解析与注册**（已落地）：元数据解析、匹配器、目录扫描、注册表与启停持久化。
+2. **基础 GM API**（已落地）：脚本键值存储落盘、`addStyle`/`addElement`、菜单命令注册与触发、`GM_info`、剪贴板请求转发；脚本 IIFE 独立作用域、按 `@run-at` 调度、执行错误捕获上报。
+3. **跨域请求**（待做）：`GM_xmlhttpRequest` 宿主实现 + IPC 回调链路；`@resource` 资源读取。
+4. **管理界面与样例**（待做）：脚本列表/启停/重载面板，随包示例脚本，补齐文档与脚本开发说明。
+
+### 已实现 GM 方法（对应 §8）
+
+| 分组 | 方法 | 状态 |
+|---|---|---|
+| 存储 | `GM_setValue` / `GM_getValue` / `GM_deleteValue` / `GM_listValues` | 已落地，按脚本分桶落盘 |
+| 样式/元素 | `GM_addStyle` / `GM_addElement` | 已落地，页面 DOM 直出 |
+| 菜单 | `GM_registerMenuCommand` / `GM_unregisterMenuCommand` | 已落地，回调经垫片触发 |
+| 剪贴板 | `GM_setClipboard` | 已转发宿主，系统剪贴板写入待接 |
+| 信息 | `GM_info` | 已落地，脚本元数据 + 宿主标识 |
+| 网络 | `GM_xmlhttpRequest` | 待里程碑 3 |
+| 资源 | `GM_getResourceURL` / `GM_getResourceText` | 待里程碑 3 |
 
 ## 13. 风险与待实测
 

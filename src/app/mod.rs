@@ -5,6 +5,7 @@
 mod action;
 mod layout;
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use tao::event::{Event, WindowEvent};
@@ -13,6 +14,7 @@ use tao::window::{Window, WindowBuilder};
 use wry::{PageLoadEvent, Rect, WebView, WebViewBuilder};
 
 use crate::core::bridge::{self, ActionKind, IpcMessage};
+use serde_json::Value;
 use crate::core::config::Preferences;
 use crate::core::i18n::text;
 use crate::core::settings::AppConfig;
@@ -20,7 +22,7 @@ use crate::platform::tray;
 use crate::web::assets;
 use crate::web::reader::{self, ReaderView};
 use crate::web::shell;
-use crate::web::userscript::ScriptRegistry;
+use crate::web::userscript::{runtime, ScriptRegistry, ScriptStore};
 
 /// 应用自定义事件。
 pub enum AppEvent {
@@ -69,8 +71,21 @@ struct App {
     /// 第三方用户脚本注册表（油猴兼容运行时）。
     #[allow(dead_code)]
     scripts: ScriptRegistry,
+    /// 第三方脚本键值存储。
+    store: ScriptStore,
+    /// 脚本注册的菜单命令：命令 ID -> 归属脚本与文案。
+    menu_commands: HashMap<String, MenuCommand>,
     /// 托盘图标句柄；持有以避免被 drop 后图标移除。
     _tray: Option<tray_icon::TrayIcon>,
+}
+
+/// 脚本经 `GM_registerMenuCommand` 注册的菜单命令。
+#[allow(dead_code)]
+struct MenuCommand {
+    /// 归属脚本标识。
+    script: String,
+    /// 菜单展示文案。
+    text: String,
 }
 
 /// 子 WebView 通用 IPC 转发闭包构造。
@@ -123,11 +138,18 @@ pub fn run(settings: AppConfig) {
     } else {
         prefs.latest_url.clone()
     };
+
+    // 第三方用户脚本注册表与键值存储；装配匹配当前页面的脚本。
+    let scripts = ScriptRegistry::load(&settings);
+    let store = ScriptStore::new(scripts.scripts_dir().to_path_buf());
+    let userscript_js = runtime::assemble(&scripts, &store, &start_url);
+    let init_script = format!("{}\n{}", reader::initialization_script(), userscript_js);
+
     let reader_proxy = proxy.clone();
     let load_proxy = proxy.clone();
     let reader_webview = WebViewBuilder::new()
         .with_url(start_url)
-        .with_initialization_script(reader::initialization_script())
+        .with_initialization_script(init_script)
         .with_ipc_handler(ipc_proxy(reader_proxy))
         .with_on_page_load_handler(move |event, url| {
             let _ = load_proxy.send_event(AppEvent::PageLoad(event, url));
@@ -157,7 +179,6 @@ pub fn run(settings: AppConfig) {
     let check_tick = settings.timing.check_tick_ms;
     let book_prefix = settings.reader.book_url_prefix.clone();
     let api_cfg = settings.api.clone();
-    let scripts = ScriptRegistry::load(&settings);
 
     let mut app = App {
         settings,
@@ -173,6 +194,8 @@ pub fn run(settings: AppConfig) {
         pending_next: false,
         flipping: false,
         scripts,
+        store,
+        menu_commands: HashMap::new(),
         _tray: tray,
     };
 
@@ -307,6 +330,29 @@ impl App {
             IpcMessage::ChapterText { text } => self.save_captured_text(&text),
             IpcMessage::TtsFinished => self.on_tts_finished(),
             IpcMessage::Settings(p) => self.apply_settings(p),
+            IpcMessage::GmStore { script, op, key, value } => match op.as_str() {
+                "set" => self.store.set_value(&script, &key, value.unwrap_or(Value::Null)),
+                "delete" => self.store.delete_value(&script, &key),
+                _ => {}
+            },
+            IpcMessage::GmClipboard { script, text } => {
+                // 宿主剪贴板写入后续接入；先在状态栏提示脚本请求。
+                self.status_text = format!("[脚本 {script}] 复制到剪贴板：{}", text);
+                self.refresh_shell();
+            }
+            IpcMessage::GmMenu { script, op, id, text } => match op.as_str() {
+                "register" => {
+                    self.menu_commands.insert(id, MenuCommand { script, text });
+                }
+                "unregister" => {
+                    self.menu_commands.remove(&id);
+                }
+                _ => {}
+            },
+            IpcMessage::GmError { script, message } => {
+                self.status_text = format!("[脚本 {script}] {}", message);
+                self.refresh_shell();
+            }
         }
     }
 
