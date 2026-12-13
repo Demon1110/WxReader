@@ -288,15 +288,14 @@ window.App = {{
 }
 
 /// 生成弹窗面板主体 HTML（不含外层遮罩容器）。
-/// 设置面板骨架：左侧页签 + 右侧分组卡片；控件值由脚本从 PAYLOAD 回填。
+/// 设置面板骨架：顶部横向页签 + 下方分组卡片；控件值由脚本从 PAYLOAD 回填。
 fn settings_panel_html() -> String {
     r#"<div class="settings">
-  <aside class="side">
-    <div class="side-title">设置</div>
+  <nav class="tabs">
     <button type="button" class="tab active" data-tab="reading">阅读设置</button>
     <button type="button" class="tab" data-tab="push">推送设置</button>
     <button type="button" class="tab" data-tab="advanced">高级设置</button>
-  </aside>
+  </nav>
   <section class="content">
     <div class="pane" data-pane="reading">
       <h2 class="pane-title">阅读设置</h2>
@@ -487,15 +486,13 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
   .about-body {{ font-size: 14px; line-height: 2; }}
   .about-body a {{ color: #1677ff; }}
 
-  /* ---- 设置面板（左侧页签 + 右侧分组卡片） ---- */
+  /* ---- 设置面板（顶部横向页签 + 下方分组卡片） ---- */
   #dialog.settings-dialog {{ max-width: none; max-height: none; width: 100%; height: 100%; border-radius: 0; padding: 0; }}
   .settings {{ display: flex; flex-direction: column; width: 100%; height: 100%; background: #f5f6f7; }}
-  .settings .body {{ flex: 1; display: flex; min-height: 0; }}
-  .side {{ width: 180px; background: #fff; border-right: 1px solid #ececec; padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }}
-  .side-title {{ font-size: 13px; color: #999; padding: 0 10px 10px; }}
-  .tab {{ border: none; background: transparent; text-align: left; padding: 10px 12px; border-radius: 8px; font-size: 13px; color: #333; cursor: pointer; }}
-  .tab:hover {{ background: #f1f2f4; }}
-  .tab.active {{ background: #eef0f2; font-weight: 600; }}
+  .tabs {{ display: flex; align-items: stretch; gap: 4px; background: #fff; border-bottom: 1px solid #ececec; padding: 0 20px; }}
+  .tab {{ border: none; background: transparent; cursor: pointer; font-size: 13px; color: #555; padding: 13px 16px; border-bottom: 2px solid transparent; margin-bottom: -1px; }}
+  .tab:hover {{ color: #1677ff; }}
+  .tab.active {{ color: #1677ff; font-weight: 600; border-bottom-color: #1677ff; }}
   .content {{ flex: 1; overflow: auto; padding: 24px 28px; }}
   .pane-title {{ font-size: 18px; margin-bottom: 18px; }}
   .card {{ background: #fff; border-radius: 12px; padding: 6px 18px; margin-bottom: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.05); }}
