@@ -1,6 +1,14 @@
 ﻿// --------------------------- 基础支持 ---------------------------
 
 /**
+ * 判断当前是否为阅读页（/web/reader/**）。
+ * 自动滚动、选中监听、听读跟随等注入行为仅在阅读页生效，首页等其他页面不自动滚动。
+ */
+function isReaderPage() {
+    return location.pathname.indexOf('/web/reader/') === 0;
+}
+
+/**
  * 在元素上模拟鼠标按下事件
  * @param {string|HTMLElement} selector
  */
@@ -225,6 +233,9 @@ function isScrollToEnd() {
  */
 function watchScroll() {
     document.onscroll = function () {
+        if (!isReaderPage()) {
+            return;
+        }
         if (isScrollToEnd()) {
             sendAction(Action.ScrollToEnd);
         }
@@ -268,6 +279,10 @@ function isPageLoading() {
  * 调用此方法的间隔必须大于 16.7 ms
  */
 function doScroll(offset_y = 0) {
+    if (!isReaderPage()) {
+        return;
+    }
+
     if (isPageLoading()) {
         updateState("页面加载中...");
         return;
@@ -546,6 +561,9 @@ function ttsSetRate(rate) {
  * 正文由 canvas 位图绘制、无对应 DOM 段落节点，故不做节点高亮，仅做视觉跟随。
  */
 function ttsFollowScroll() {
+    if (!isReaderPage()) {
+        return;
+    }
     if (Tts.lines.length <= 1) return;
     const ratio = Tts.index / Tts.lines.length;
     const max = document.documentElement.scrollHeight - document.documentElement.clientHeight;
@@ -641,10 +659,13 @@ if (ttsSupported()) {
     window.speechSynthesis.onvoiceschanged = ttsPickVoice;
 }
 
-// 必须在页面业务脚本发起请求之前安装拦截；onload 再挂滚动/选中监听。
+// 必须在页面业务脚本发起请求之前安装拦截；onload 再挂滚动/选中监听（仅阅读页）。
 installNetCapture();
 
 window.onload = function () {
+    if (!isReaderPage()) {
+        return;
+    }
     watchScroll();
     watchSelection();
 }

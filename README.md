@@ -118,7 +118,7 @@ docs/api.md           # 本地 HTTP 触发 API 接口文档
 
 - **多个子 WebView 分区**：工具栏条、状态栏条各自为独立窄条子 WebView，只占自身矩形；中间区域由内容页 WebView 独占，直接接收点击与滚动；模态弹窗按需创建、关闭即销毁，平时不遮挡内容页。
 - **IPC**：前端通过 `window.ipc.postMessage(JSON)` 上报，Rust 解析为消息枚举后经事件代理回主线程分发；后台定时器线程通过代理发送节拍事件。
-- **注入脚本**：初始化脚本由桥接垫片 + 原 `resources/js/inject.js` 组成，垫片把 `updateState / sendAction / savedNotes` 与快捷键上报转发到 Rust IPC。
+- **注入脚本**：初始化脚本由桥接垫片 + 原 `resources/js/inject.js` 组成，垫片把 `updateState / sendAction / savedNotes` 与快捷键上报转发到 Rust IPC。自动滚动、选中监听、听读跟随等行为仅在阅读页（`/web/reader/**`）生效，首页等其他页面不自动滚动；章节接口拦截在所有页面被动挂载，进入阅读页即可抓取正文。
 - **资源内嵌**：图标、SVG、HTML、收款码图片等全部在编译期打包进 exe，运行时不访问外部 `resources` 目录。
 
 ## 正文抓取（听读原型）

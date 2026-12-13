@@ -98,8 +98,11 @@ impl ReaderView {
         let _ = self.webview.reload();
     }
 
-    /// 执行滚动（原 `doScroll`）。
+    /// 执行滚动（原 `doScroll`）；仅在阅读页生效，首页等其他页面不自动滚动。
     pub fn do_scroll(&self, speed: i32) {
+        if !self.is_reading() {
+            return;
+        }
         self.eval(&format!("doScroll({speed});"));
     }
 
