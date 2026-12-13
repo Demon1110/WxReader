@@ -98,10 +98,23 @@ pub struct CdpConfig {
     pub click_interval_ms: u64,
 }
 
+/// 本地 HTTP 触发 API 配置。
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApiConfig {
+    /// 是否启动本地 API 服务。
+    #[serde(default = "default_api_enabled")]
+    pub enabled: bool,
+    /// 监听地址（建议保持回环地址，不对外暴露）。
+    #[serde(default = "default_api_host")]
+    pub host: String,
+    /// 监听端口。
+    #[serde(default = "default_api_port")]
+    pub port: u16,
+}
+
 /// 阅读行为参数与区间配置。
 #[derive(Debug, Clone, Deserialize)]
-pub struct ReaderConfig {
-    /// 首页地址。
+pub struct ReaderConfig {    /// 首页地址。
     #[serde(default = "default_home_url")]
     pub home_url: String,
     /// 阅读页地址前缀。
@@ -140,6 +153,8 @@ pub struct AppConfig {
     pub cdp: CdpConfig,
     #[serde(default)]
     pub reader: ReaderConfig,
+    #[serde(default)]
+    pub api: ApiConfig,
 }
 
 // ---- 默认值（对齐重构前硬编码） ----
@@ -201,6 +216,15 @@ fn default_rate() -> f64 {
 fn default_rate_range() -> [f64; 2] {
     [0.5, 2.0]
 }
+fn default_api_enabled() -> bool {
+    true
+}
+fn default_api_host() -> String {
+    "127.0.0.1".to_string()
+}
+fn default_api_port() -> u16 {
+    8780
+}
 
 impl Default for RectCfg {
     fn default() -> Self {
@@ -250,6 +274,16 @@ impl Default for CdpConfig {
             read_timeout_secs: default_read_timeout_secs(),
             catalog_open_wait_ms: default_catalog_open_wait_ms(),
             click_interval_ms: default_click_interval_ms(),
+        }
+    }
+}
+
+impl Default for ApiConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_api_enabled(),
+            host: default_api_host(),
+            port: default_api_port(),
         }
     }
 }

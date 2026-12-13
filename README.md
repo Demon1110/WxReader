@@ -24,6 +24,7 @@
 | [serde / serde_json / serde_yaml](https://serde.rs) | 配置与 IPC 序列化 |
 | [reqwest](https://github.com/seanmonstar/reqwest) | 读完通知 GET 请求 |
 | [include_dir](https://crates.io/crates/include_dir) | 编译期将 `resources` 打包进可执行文件 |
+| [tiny_http](https://crates.io/crates/tiny_http) | 本地 HTTP 触发 API 服务 |
 
 ## 快捷键
 
@@ -72,6 +73,7 @@ Windows 为主目标平台，代码结构预留跨平台能力；非 Windows 下
 - `layout`：工具栏、状态栏高度。
 - `timing`：自动阅读节拍、定时检查节拍、翻章等待秒数。
 - `cdp`：调试端口地址/端口、连接与读取超时、目录展开等待、鼠标点击间隔。
+- `api`：本地 HTTP 触发 API 开关、监听地址与端口。
 - `reader`：首页与阅读页前缀、默认速度/步幅/语速及各自允许区间。
 
 ### 运行时偏好 `WxReader.json`
@@ -99,11 +101,13 @@ src/
 │   └── shell.rs       # 工具栏条、状态栏条、按需弹窗页面 HTML/CSS/JS
 └── platform/          # 平台能力
     ├── cdp.rs         # CDP 调试连接与原生输入事件注入
+    ├── http_api.rs    # 本地 HTTP 触发 API 服务与动作路由
     └── tray.rs        # 系统托盘与右键菜单
 
 config/default.yaml    # 全局配置模板（编译期内嵌兜底）
 resources/             # 图标、HTML、收款码、注入脚本等静态资源
 docs/cdp.md           # CDP 调试规范与接口能力说明
+docs/api.md           # 本地 HTTP 触发 API 接口文档
 ```
 
 ## 架构说明

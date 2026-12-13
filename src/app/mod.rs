@@ -39,6 +39,8 @@ pub enum AppEvent {
     TrayActivate,
     /// 托盘右键菜单动作（菜单项标识）。
     TrayMenuAction(String),
+    /// 本地 API 触发的动作（等价工具栏/快捷键点击）。
+    TriggerAction(ActionKind),
 }
 
 /// 应用状态与句柄集合。
@@ -150,6 +152,7 @@ pub fn run(settings: AppConfig) {
     let reading_tick = settings.timing.reading_tick_ms;
     let check_tick = settings.timing.check_tick_ms;
     let book_prefix = settings.reader.book_url_prefix.clone();
+    let api_cfg = settings.api.clone();
 
     let mut app = App {
         settings,
@@ -169,6 +172,14 @@ pub fn run(settings: AppConfig) {
 
     app.relayout();
     app.refresh_shell();
+
+    // 本地 HTTP 触发 API：动作请求经事件循环投递到统一 dispatch。
+    {
+        let api_proxy = proxy.clone();
+        crate::platform::http_api::start(api_cfg, move |action| {
+            let _ = api_proxy.send_event(AppEvent::TriggerAction(action));
+        });
+    }
 
     // 自动阅读节拍线程。
     let reading_proxy = proxy.clone();
@@ -222,6 +233,7 @@ impl App {
                 tray::MENU_QUIT => self.quit(),
                 _ => {}
             },
+            Event::UserEvent(AppEvent::TriggerAction(action)) => self.dispatch(action),
             Event::WindowEvent {
                 event: WindowEvent::Resized(_),
                 ..

@@ -41,6 +41,14 @@ cdp:
   # 鼠标按下与抬起之间的间隔（毫秒）。
   click_interval_ms: 120
 
+api:
+  # 是否启动本地 HTTP 触发 API。
+  enabled: true
+  # 监听地址，建议保持回环地址，不要对外网暴露。
+  host: 127.0.0.1
+  # 监听端口。
+  port: 8780
+
 reader:
   # 首页与阅读页地址前缀。
   home_url: "https://weread.qq.com/"

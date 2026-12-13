@@ -28,6 +28,77 @@ pub enum ActionKind {
     Quit,
 }
 
+impl ActionKind {
+    /// 全部可触发动作（与 `dispatch` 分支一一对应）。
+    pub const ALL: [ActionKind; 16] = [
+        ActionKind::Help,
+        ActionKind::About,
+        ActionKind::Sponsor,
+        ActionKind::Home,
+        ActionKind::Refresh,
+        ActionKind::Pinned,
+        ActionKind::Export,
+        ActionKind::Theme,
+        ActionKind::Auto,
+        ActionKind::Listen,
+        ActionKind::Fullscreen,
+        ActionKind::Options,
+        ActionKind::SpeedDown,
+        ActionKind::SpeedUp,
+        ActionKind::Timing,
+        ActionKind::Quit,
+    ];
+
+    /// 动作稳定标识（snake_case），供 HTTP 路径、JSON 与文档统一引用。
+    pub const fn name(&self) -> &'static str {
+        match self {
+            ActionKind::Help => "help",
+            ActionKind::About => "about",
+            ActionKind::Sponsor => "sponsor",
+            ActionKind::Home => "home",
+            ActionKind::Refresh => "refresh",
+            ActionKind::Pinned => "pinned",
+            ActionKind::Export => "export",
+            ActionKind::Theme => "theme",
+            ActionKind::Auto => "auto",
+            ActionKind::Listen => "listen",
+            ActionKind::Fullscreen => "fullscreen",
+            ActionKind::Options => "options",
+            ActionKind::SpeedDown => "speed_down",
+            ActionKind::SpeedUp => "speed_up",
+            ActionKind::Timing => "timing",
+            ActionKind::Quit => "quit",
+        }
+    }
+
+    /// 动作中文说明。
+    pub const fn description(&self) -> &'static str {
+        match self {
+            ActionKind::Help => "打开帮助弹窗",
+            ActionKind::About => "打开关于弹窗",
+            ActionKind::Sponsor => "打开赞助弹窗",
+            ActionKind::Home => "回到首页",
+            ActionKind::Refresh => "刷新当前页面",
+            ActionKind::Pinned => "收起/展开顶部工具栏",
+            ActionKind::Export => "导出当前笔记",
+            ActionKind::Theme => "切换阅读主题",
+            ActionKind::Auto => "自动阅读开关",
+            ActionKind::Listen => "语音听读播放/暂停",
+            ActionKind::Fullscreen => "切换全屏",
+            ActionKind::Options => "打开选项设置弹窗",
+            ActionKind::SpeedDown => "降低滚动速度",
+            ActionKind::SpeedUp => "提高滚动速度",
+            ActionKind::Timing => "打开定时设置弹窗",
+            ActionKind::Quit => "退出应用",
+        }
+    }
+
+    /// 按动作标识解析；未命中返回 `None`。
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.name() == name)
+    }
+}
+
 /// JS -> Rust 的动作编号（对齐原 `CefModel.Action`）。
 pub mod reader_action {
     /// 已滚动到底部，需要翻下一章。
