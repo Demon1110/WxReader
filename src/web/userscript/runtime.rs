@@ -155,6 +155,11 @@ const SHIM: &str = r#"(function () {
   var __xhrSeq = 0;
   window.__wxXhr = {
     resolve: function (id, outcome) {
+      // 拦截器转发到宿主链路的内部请求，走独立回调通道。
+      if (__wxHostReq[id]) {
+        __wxHostFinish(id, outcome);
+        return;
+      }
       var d = __wxXhrCb[id];
       if (!d) return;
       if (outcome.Ok) {
@@ -247,6 +252,74 @@ const SHIM: &str = r#"(function () {
 
   var __wxOrigFetch = window.fetch.bind(window);
 
+  // 拦截器转发到宿主 GM_xmlhttpRequest 链路的内部请求表。
+  var __wxHostReq = {};
+  var __hostSeq = 0;
+
+  function __wxParseRespHeaders(text) {
+    var headers = {};
+    (text || '').split('\n').forEach(function (line) {
+      var idx = line.indexOf(':');
+      if (idx > 0) headers[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+    });
+    return headers;
+  }
+
+  // 跑 onResponse 链并把响应 view 重建为 Response 返回。
+  function __wxRespond(req, matched, view) {
+    var chain = Promise.resolve();
+    matched.forEach(function (ic) {
+      chain = chain.then(function () {
+        if (ic.onResponse) return ic.onResponse({ url: req.url, method: req.method, script: ic.script }, req, view);
+      });
+    });
+    return chain.then(function () {
+      var outHeaders = new Headers();
+      Object.keys(view.headers || {}).forEach(function (k) { outHeaders.set(k, view.headers[k]); });
+      var status = Number(view.status) || 200;
+      return new Response(view.body, { status: status, headers: outHeaders });
+    });
+  }
+
+  // 改由宿主 reqwest 代发：绕过 WebView 同源策略，响应回到垫片后再跑 onResponse。
+  function __wxHostDispatch(req, matched) {
+    var id = 'host::' + (++__hostSeq);
+    var headers = {};
+    Object.keys(req.headers || {}).forEach(function (k) { headers[k] = req.headers[k]; });
+    __send({
+      cmd: 'gm_xhr',
+      id: id,
+      method: req.method,
+      url: req.url,
+      headers: headers,
+      data: req.body != null ? req.body : null,
+      timeout: 0,
+      response_type: '',
+      anonymous: false
+    });
+    return new Promise(function (resolve, reject) {
+      __wxHostReq[id] = { req: req, matched: matched, resolve: resolve, reject: reject };
+    });
+  }
+
+  function __wxHostFinish(id, outcome) {
+    var entry = __wxHostReq[id];
+    if (!entry) return;
+    delete __wxHostReq[id];
+    if (outcome.Err) {
+      entry.reject(new TypeError('Host request failed: ' + outcome.Err.error));
+      return;
+    }
+    var resp = outcome.Ok;
+    var view = {
+      status: resp.status,
+      headers: __wxParseRespHeaders(resp.responseHeaders),
+      body: resp.responseText,
+      finalUrl: resp.finalUrl
+    };
+    entry.resolve(__wxRespond(entry.req, entry.matched, view));
+  }
+
   // 包装原生 fetch：请求到达服务器前跑 onRequest，响应回客户端前跑 onResponse。
   window.fetch = function (input, init) {
     var req = __wxParseRequest(input, init);
@@ -263,31 +336,24 @@ const SHIM: &str = r#"(function () {
         });
       });
       return chain.then(function () {
+        // 标记 forward='host' 的请求改由宿主代发，绕过 WebView 同源策略。
+        if (req.forward === 'host') {
+          return __wxHostDispatch(req, matched);
+        }
         var headers = new Headers();
         Object.keys(req.headers || {}).forEach(function (k) { headers.set(k, req.headers[k]); });
         var fetchInit = { method: req.method, headers: headers };
         if (req.body != null && req.body !== '') fetchInit.body = req.body;
-        return __wxOrigFetch(req.url, fetchInit);
+        return __wxOrigFetch(req.url, fetchInit).then(function (resp) {
+          return resp.text().then(function (text) {
+            var view = { status: resp.status, headers: __wxHeadersToObj(resp.headers), body: text };
+            return __wxRespond(req, matched, view);
+          });
+        });
       });
     });
 
-    return requestChain.then(function (resp) {
-      return resp.text().then(function (text) {
-        var view = { status: resp.status, headers: __wxHeadersToObj(resp.headers), body: text };
-        var chain = Promise.resolve();
-        matched.forEach(function (ic) {
-          chain = chain.then(function () {
-            if (ic.onResponse) return ic.onResponse({ url: req.url, method: req.method, script: ic.script }, req, view);
-          });
-        });
-        return chain.then(function () {
-          var outHeaders = new Headers();
-          Object.keys(view.headers || {}).forEach(function (k) { outHeaders.set(k, view.headers[k]); });
-          var status = Number(view.status) || 200;
-          return new Response(view.body, { status: status, headers: outHeaders });
-        });
-      });
-    });
+    return requestChain;
   };
 
   function __resource(meta, name) {
@@ -360,7 +426,7 @@ const SHIM: &str = r#"(function () {
           headers: details.headers || {},
           data: details.data != null ? String(details.data) : null,
           timeout: details.timeout || 0,
-          responseType: details.responseType || '',
+          response_type: details.responseType || '',
           anonymous: !!details.anonymous
         });
         return {

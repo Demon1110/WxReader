@@ -59,3 +59,14 @@ fn shim_exposes_fetch_interceptor_api() {
     assert!(shim.contains("onRequest"));
     assert!(shim.contains("onResponse"));
 }
+
+#[test]
+fn shim_supports_host_forward_via_xhr_channel() {
+    let shim = shim();
+    // 宿主转发复用 gm_xhr IPC 链路，内部请求表与分发/收尾函数齐备。
+    assert!(shim.contains("__wxHostReq"));
+    assert!(shim.contains("__wxHostDispatch"));
+    assert!(shim.contains("__wxHostFinish"));
+    assert!(shim.contains("cmd: 'gm_xhr'"));
+    assert!(shim.contains("forward === 'host'"));
+}
