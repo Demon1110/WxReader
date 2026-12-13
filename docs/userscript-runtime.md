@@ -184,6 +184,7 @@ userscript:
 2. **基础 GM API**（已落地）：脚本键值存储落盘、`addStyle`/`addElement`、菜单命令注册与触发、`GM_info`、剪贴板请求转发；脚本 IIFE 独立作用域、按 `@run-at` 调度、执行错误捕获上报。
 3. **跨域请求**（已落地）：`GM_xmlhttpRequest` 宿主实现（reqwest 阻塞请求、后台线程派发、结果经事件循环回垫片触发 onload/onerror）；`@resource` 本地/data URL 资源解析与读取。
 4. **管理界面与样例**（已落地）：设置面板「脚本管理」页签提供脚本列表、启停开关与重载；注册的菜单命令在面板内点击触发；随包示例脚本与开发指南见 `docs/userscript-dev.md`。
+5. **剪贴板与远程依赖**（已落地）：`GM_setClipboard` 经 Windows 原生 API 写入系统剪贴板；`@require` 本地路径直接加载，远程脚本在 `allow_remote_require` 开关放开后下载到脚本目录 `cache/` 并复用缓存，`@resource` 远程字节命中缓存后包成 data URL。
 
 ### 已实现 GM 方法（对应 §8）
 
@@ -192,17 +193,17 @@ userscript:
 | 存储 | `GM_setValue` / `GM_getValue` / `GM_deleteValue` / `GM_listValues` | 已落地，按脚本分桶落盘 |
 | 样式/元素 | `GM_addStyle` / `GM_addElement` | 已落地，页面 DOM 直出 |
 | 菜单 | `GM_registerMenuCommand` / `GM_unregisterMenuCommand` | 已落地，回调经垫片触发 |
-| 剪贴板 | `GM_setClipboard` | 已转发宿主，系统剪贴板写入待接 |
+| 剪贴板 | `GM_setClipboard` | 已落地，Windows 原生 API 写系统剪贴板；非 Windows 预留 |
 | 信息 | `GM_info` | 已落地，脚本元数据 + 宿主标识 |
 | 网络 | `GM_xmlhttpRequest` | 已落地，支持 method/url/headers/data/timeout/responseType/onload/onerror |
-| 资源 | `GM_getResourceURL` / `GM_getResourceText` | 已落地，本地文件与 data URL；远程资源暂不下载 |
+| 资源 | `GM_getResourceURL` / `GM_getResourceText` | 已落地，本地文件、data URL 与远程缓存；未命中缓存的远程回退原 URL |
 
 ## 13. 风险与待实测
 
 - **注入时机竞争**：`document-start` 能否稳定早于页面业务脚本执行，需在 WebView2 实测；过晚则拦截类脚本失效。
 - **GM API 完整度**：与 Tampermonkey 完整版存在差异（下载、Cookie、通知等受限），文档需明确支持边界。
-- **远程脚本安全面**：一旦放开 `@require` 远程下载，需配套来源校验与缓存策略。
-- **多脚本依赖**：`@require` 加载顺序与脚本间依赖，第一版按本地文件顺序处理，复杂依赖后续完善。
+- **远程脚本安全面**：远程 `@require` / `@resource` 已落地本地缓存；暂无缓存 TTL、来源校验与完整性校验，放开开关前需在文档提示可信脚本。
+- **多脚本依赖**：`@require` 按各脚本声明顺序前置加载；跨脚本共享与循环依赖尚未处理。
 - **选择器漂移**：第三方脚本自身维护页面选择器；宿主侧不绑定阅读页内部类名。
 
 ## 14. 待确认决策点（含推荐默认）

@@ -28,8 +28,8 @@
 | `@grant` | 声明授权的 GM 方法（当前垫片不据此过滤，仅作记录） | `@grant GM_setValue` |
 | `@run-at` | 注入时机：`document-start` / `document-end` / `document-idle` | `@run-at document-end` |
 | `@icon` | 图标地址（预留） | `@icon https://example.com/icon.png` |
-| `@resource` | 内嵌资源：名称 + 地址（data URL / 本地路径 / 远程） | `@resource tip data:text/plain,hello` |
-| `@require` | 依赖脚本地址（远程下载默认关闭，未加载） | `@require https://example.com/lib.js` |
+| `@resource` | 内嵌资源：名称 + 地址（data URL / 本地路径 / 远程）；远程命中缓存后包成 data URL | `@resource tip data:text/plain,hello` |
+| `@require` | 依赖脚本地址；本地路径按脚本目录读取，远程下载受 `userscript.allow_remote_require` 开关控制（默认关） | `@require https://example.com/lib.js` |
 | `@noframes` | 仅主框架执行，不注入 iframe（记录用） | `@noframes` |
 
 ## 3. URL 匹配规则
@@ -109,7 +109,7 @@ var id = GM.registerMenuCommand('提示次数', function () {
 
 | 方法 | 签名 | 说明 |
 |---|---|---|
-| `GM.setClipboard` | `(text: string, info?: object) => void` | 请求写入系统剪贴板（宿主转发，系统剪贴板写入待补） |
+| `GM.setClipboard` | `(text: string, info?: object) => void` | 写入系统剪贴板（Windows 原生 API；非 Windows 平台预留返回失败） |
 
 ### 5.6 跨域请求
 
@@ -148,8 +148,8 @@ GM.GM_xmlhttpRequest({
 
 | 方法 | 签名 | 说明 |
 |---|---|---|
-| `GM.getResourceURL` | `(name: string) => string` | 返回资源可引用地址（本地 / data URL 为 data URL，远程为原 URL） |
-| `GM.getResourceText` | `(name: string) => string` | 返回资源文本（二进制 / 远程为空） |
+| `GM.getResourceURL` | `(name: string) => string` | 返回资源可引用地址；本地 / data URL 与已下载远程资源为 data URL，未命中缓存的远程为原 URL |
+| `GM.getResourceText` | `(name: string) => string` | 返回资源文本；文本类型远程资源解码为文本，二进制为空 |
 
 ```js
 var tip = GM.getResourceText('tipText');
@@ -163,11 +163,11 @@ var tip = GM.getResourceText('tipText');
 
 ## 7. 当前限制与未支持项
 
-- 远程 `@require` / `@resource` 下载默认关闭，尚未实现来源校验与缓存。
+- 远程 `@require` / `@resource` 下载受 `userscript.allow_remote_require` 开关控制（默认关）；下载内容缓存到脚本目录 `cache/`，命中即复用，网络失败回退旧缓存。暂无缓存 TTL、来源校验与完整性校验。
 - 未支持 `GM_download`、`GM_notification`、Cookie 访问等方法。
 - 单页应用跳转后，已注入脚本不会自动重新装配。
-- 多脚本 `@require` 加载顺序与相互依赖仅按本地文件顺序处理。
-- 非 Windows 平台提示音预留未实现。
+- 多脚本 `@require` 依赖按各脚本声明顺序前置加载；跨脚本共享与循环依赖尚未处理。
+- 非 Windows 平台剪贴板写入预留未实现。
 
 ## 8. 示例脚本解读
 
