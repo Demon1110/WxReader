@@ -493,6 +493,7 @@ function maybeEmitChapter() {
 function resetNet() {
     Net.shards = {};
     Net.emittedKey = '';
+    ttsStop();
 }
 
 /** 手动触发一次正文抓取：直接解码已缓存分片并回传 Rust。 */
@@ -507,6 +508,108 @@ function captureChapterText() {
     }
     const count = text.replace(/\s/g, '').length;
     updateState(`已抓取正文 ${count} 字`);
+}
+
+// --------------------------- TTS 听读（内置 SpeechSynthesis） ---------------------------
+
+const Tts = {
+    lines: [],
+    index: 0,
+    playing: false,
+    paused: false,
+    rate: 1.0,
+    voice: null
+};
+
+/** 当前 WebView 是否支持语音合成。 */
+function ttsSupported() {
+    return typeof window.speechSynthesis !== 'undefined' && typeof window.SpeechSynthesisUtterance !== 'undefined';
+}
+
+/** 优先挑选普通话语音。 */
+function ttsPickVoice() {
+    if (!ttsSupported()) return;
+    const voices = window.speechSynthesis.getVoices() || [];
+    Tts.voice = voices.find(function (v) { return /zh[-_]CN/i.test(v.lang); })
+        || voices.find(function (v) { return /^zh/i.test(v.lang); })
+        || null;
+}
+
+/** 从当前章纯文本拆分出朗读段落。 */
+function ttsLoadLines() {
+    const text = extractChapterText();
+    Tts.lines = text.split(/\n\s*\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+    Tts.index = 0;
+}
+
+/** 朗读当前段落，结束后衔接下一段。 */
+function ttsSpeakCurrent() {
+    if (Tts.index >= Tts.lines.length) { ttsFinish(); return; }
+    const utter = new SpeechSynthesisUtterance(Tts.lines[Tts.index]);
+    utter.lang = 'zh-CN';
+    utter.rate = Tts.rate;
+    if (Tts.voice) utter.voice = Tts.voice;
+    utter.onend = function () {
+        Tts.index++;
+        if (Tts.index < Tts.lines.length) {
+            if (Tts.playing && !Tts.paused) ttsSpeakCurrent();
+        } else {
+            ttsFinish();
+        }
+    };
+    utter.onerror = function () { ttsFinish(); };
+    window.speechSynthesis.speak(utter);
+    updateState(`听读中 ${Tts.index + 1}/${Tts.lines.length} 段`);
+}
+
+/** 朗读收尾。 */
+function ttsFinish() {
+    Tts.playing = false;
+    Tts.paused = false;
+    updateState('听读结束');
+}
+
+/** 开始或继续朗读。 */
+function ttsPlay() {
+    if (!ttsSupported()) { updateState('当前环境不支持语音朗读'); return; }
+    if (Tts.lines.length === 0) ttsLoadLines();
+    if (Tts.lines.length === 0) { updateState('暂无可听读正文'); return; }
+    if (Tts.playing && Tts.paused) {
+        Tts.paused = false;
+        window.speechSynthesis.resume();
+        updateState('继续听读');
+        return;
+    }
+    Tts.playing = true;
+    Tts.paused = false;
+    ttsSpeakCurrent();
+}
+
+/** 暂停朗读。 */
+function ttsPause() {
+    if (!Tts.playing) return;
+    Tts.paused = true;
+    window.speechSynthesis.pause();
+    updateState('听读暂停');
+}
+
+/** 停止朗读并清空队列。 */
+function ttsStop() {
+    Tts.playing = false;
+    Tts.paused = false;
+    Tts.index = 0;
+    if (ttsSupported()) window.speechSynthesis.cancel();
+}
+
+/** 播放/暂停切换，供工具栏按钮调用。 */
+function ttsToggle() {
+    if (Tts.playing && !Tts.paused) ttsPause();
+    else ttsPlay();
+}
+
+if (ttsSupported()) {
+    ttsPickVoice();
+    window.speechSynthesis.onvoiceschanged = ttsPickVoice;
 }
 
 // 必须在页面业务脚本发起请求之前安装拦截；onload 再挂滚动/选中监听。

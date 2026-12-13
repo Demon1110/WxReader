@@ -84,6 +84,13 @@ fn buttons() -> Vec<ToolButton> {
             checkable: true,
         },
         ToolButton {
+            action: "listen",
+            icon: "player-play",
+            label: t.toolbar_listen,
+            tooltip: t.tooltip_listen,
+            checkable: true,
+        },
+        ToolButton {
             action: "fullscreen",
             icon: "arrows-maximize",
             label: t.toolbar_fullscreen,
@@ -218,6 +225,8 @@ pub fn build_toolbar_html() -> String {
     update: function (state) {{
       var autoBtn = document.querySelector('[data-action="auto"]');
       if (autoBtn) autoBtn.classList.toggle('active', !!state.auto);
+      var listenBtn = document.querySelector('[data-action="listen"]');
+      if (listenBtn) listenBtn.classList.toggle('active', !!state.listen);
       document.body.classList.toggle('toolbar-hidden', !state.pinned);
     }}
   }};

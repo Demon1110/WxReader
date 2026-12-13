@@ -107,6 +107,11 @@ impl ReaderView {
         self.eval("nextChapter();");
     }
 
+    /// 切换语音听读（播放/暂停）。
+    pub fn listen(&self) {
+        self.eval("ttsToggle();");
+    }
+
     /// 导出笔记（原 `exportNotes`）。
     pub fn export_notes(&self) {
         self.eval("exportNotes();");

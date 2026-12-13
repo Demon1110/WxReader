@@ -57,6 +57,8 @@ struct App {
     /// 模态弹窗 WebView：按需创建，关闭即销毁。
     dialog: Option<WebView>,
     status_text: String,
+    /// 是否处于语音听读会话中。
+    listening: bool,
     /// 托盘图标句柄；持有以避免被 drop 后图标移除。
     _tray: Option<tray_icon::TrayIcon>,
 }
@@ -149,6 +151,7 @@ pub fn run() {
         reader: ReaderView::new(reader_webview),
         dialog: None,
         status_text: String::new(),
+        listening: false,
         _tray: tray,
     };
 
@@ -275,7 +278,10 @@ impl App {
             ActionKind::About => self.open_dialog("about", None),
             ActionKind::Sponsor => self.open_dialog("sponsor", None),
             ActionKind::Home => self.reader.load_home(),
-            ActionKind::Refresh => self.reader.reload(),
+            ActionKind::Refresh => {
+                self.listening = false;
+                self.reader.reload();
+            }
             ActionKind::Pinned => {
                 self.prefs.pinned = !self.prefs.pinned;
                 let _ = self.prefs.save();
@@ -293,6 +299,7 @@ impl App {
                 }
             }
             ActionKind::Auto => self.toggle_auto(),
+            ActionKind::Listen => self.toggle_listen(),
             ActionKind::Fullscreen => self.toggle_fullscreen(),
             ActionKind::Options => {
                 let payload = json!({
@@ -337,10 +344,22 @@ impl App {
         self.refresh_shell();
     }
 
+    /// 切换语音听读（播放/暂停）。
+    fn toggle_listen(&mut self) {
+        if !(self.reader.is_reading() && self.reader.is_ready()) {
+            return;
+        }
+        self.reader.listen();
+        self.listening = !self.listening;
+        self.refresh_shell();
+    }
+
     /// 滚动到底部：若处于阅读页且已加载，则翻下一章。
     fn on_scroll_to_end(&mut self) {
         if self.reader.is_reading() && self.reader.is_ready() {
             self.reader.next_chapter();
+            self.listening = false;
+            self.refresh_shell();
         }
     }
 
@@ -493,6 +512,7 @@ impl App {
 
         let toolbar_state = json!({
             "auto": self.prefs.scrollable,
+            "listen": self.listening,
             "pinned": self.prefs.pinned,
         });
         let _ = self

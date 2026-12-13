@@ -19,6 +19,7 @@ pub enum ActionKind {
     Export,
     Theme,
     Auto,
+    Listen,
     Fullscreen,
     Options,
     SpeedDown,
