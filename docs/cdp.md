@@ -59,6 +59,7 @@ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>
 | `webSocketDebuggerUrl` | WebSocket | 单个目标的调试通道，命令与事件均经此通道收发 |
 
 在浏览器或任意 WebSocket 客户端访问 `/json/list` 即可手动核对目标与调试地址。
+[http://127.0.0.1:9223/json/list](http://127.0.0.1:9223/json/list)
 
 ## 4. 目标发现（Target Discovery）
 
