@@ -247,6 +247,7 @@ GM.registerInterceptor({
 
 - 每个脚本以独立 IIFE 包装，顶层变量互不泄漏。
 - 脚本执行异常被垫片捕获并上报（状态栏提示 + 日志记录），不影响内置功能与其他脚本。
+- 脚本内 `console.log/info/warn/error` 输出到 WebView 页面控制台（经 CDP `9223` 目标或 DevTools Console 查看）；宿主 `wxreader.log` 只记录脚本编译失败与运行时异常，不回传正常日志。排查脚本是否生效时，先在页面控制台核对垫片全局（如 `window.__wxMenu`、`window.__wxBoot`、`fetch` 是否已包装）是否就位。
 - 脚本不能直接访问宿主文件系统、进程或内部配置。
 
 ## 7. 当前限制与未支持项
