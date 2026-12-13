@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use wxreader::core::settings::AppConfig;
-use wxreader::web::userscript::runtime::assemble;
+use wxreader::web::userscript::runtime::{assemble, shim};
 use wxreader::web::userscript::{ScriptRegistry, ScriptStore};
 
 fn test_config(dir: &Path) -> AppConfig {
@@ -48,4 +48,14 @@ fn assembles_matched_script_with_gm_shim() {
     assert!(home.is_empty());
 
     let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn shim_exposes_fetch_interceptor_api() {
+    let shim = shim();
+    assert!(shim.contains("__wxInterceptors"));
+    assert!(shim.contains("registerInterceptor"));
+    assert!(shim.contains("window.fetch ="));
+    assert!(shim.contains("onRequest"));
+    assert!(shim.contains("onResponse"));
 }

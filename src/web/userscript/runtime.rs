@@ -188,6 +188,108 @@ const SHIM: &str = r#"(function () {
   // 已执行脚本 ID 集合：SPA 路由切换后重装配时跳过已跑脚本。
   var __wxRan = {};
 
+  // ---- 请求拦截器注册表 ----
+  var __wxInterceptors = [];
+
+  function __wxMatchUrl(spec, url) {
+    var m = spec.match;
+    if (m == null) return true;
+    var patterns = Array.isArray(m) ? m : [m];
+    for (var i = 0; i < patterns.length; i++) {
+      var p = patterns[i];
+      if (p instanceof RegExp) {
+        if (p.test(url)) return true;
+      } else if (url.indexOf(String(p)) >= 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function __wxHeadersToObj(headers) {
+    var out = {};
+    if (!headers) return out;
+    if (typeof Headers !== 'undefined' && headers instanceof Headers) {
+      headers.forEach(function (v, k) { out[k] = v; });
+    } else if (typeof headers === 'object') {
+      Object.keys(headers).forEach(function (k) { out[k] = headers[k]; });
+    }
+    return out;
+  }
+
+  function __wxReadBody(source) {
+    if (source == null) return Promise.resolve(null);
+    if (typeof source === 'string') return Promise.resolve(source);
+    if (typeof Blob !== 'undefined' && source instanceof Blob) return source.text();
+    if (typeof FormData !== 'undefined' && source instanceof FormData) return Promise.resolve(source);
+    if (source && typeof source.text === 'function') return source.text();
+    if (source && typeof source.arrayBuffer === 'function') {
+      return source.arrayBuffer().then(function () { return ''; });
+    }
+    return Promise.resolve(String(source));
+  }
+
+  function __wxParseRequest(input, init) {
+    var req = { method: 'GET', url: '', headers: {}, body: null, bodySource: null };
+    if (input && typeof Request !== 'undefined' && input instanceof Request) {
+      req.url = input.url;
+      req.method = (input.method || 'GET').toUpperCase();
+      req.headers = __wxHeadersToObj(input.headers);
+      if (input.body != null) req.bodySource = input.body;
+    } else {
+      req.url = String(input);
+      req.method = ((init && init.method) || 'GET').toUpperCase();
+      req.headers = __wxHeadersToObj((init && init.headers) || {});
+      if (init && init.body != null) req.bodySource = init.body;
+    }
+    return req;
+  }
+
+  var __wxOrigFetch = window.fetch.bind(window);
+
+  // 包装原生 fetch：请求到达服务器前跑 onRequest，响应回客户端前跑 onResponse。
+  window.fetch = function (input, init) {
+    var req = __wxParseRequest(input, init);
+    var matched = __wxInterceptors.filter(function (ic) {
+      return __wxMatchUrl(ic, req.url);
+    });
+
+    var requestChain = __wxReadBody(req.bodySource).then(function (bodyText) {
+      req.body = bodyText;
+      var chain = Promise.resolve();
+      matched.forEach(function (ic) {
+        chain = chain.then(function () {
+          if (ic.onRequest) return ic.onRequest({ url: req.url, method: req.method, script: ic.script }, req);
+        });
+      });
+      return chain.then(function () {
+        var headers = new Headers();
+        Object.keys(req.headers || {}).forEach(function (k) { headers.set(k, req.headers[k]); });
+        var fetchInit = { method: req.method, headers: headers };
+        if (req.body != null && req.body !== '') fetchInit.body = req.body;
+        return __wxOrigFetch(req.url, fetchInit);
+      });
+    });
+
+    return requestChain.then(function (resp) {
+      return resp.text().then(function (text) {
+        var view = { status: resp.status, headers: __wxHeadersToObj(resp.headers), body: text };
+        var chain = Promise.resolve();
+        matched.forEach(function (ic) {
+          chain = chain.then(function () {
+            if (ic.onResponse) return ic.onResponse({ url: req.url, method: req.method, script: ic.script }, req, view);
+          });
+        });
+        return chain.then(function () {
+          var outHeaders = new Headers();
+          Object.keys(view.headers || {}).forEach(function (k) { outHeaders.set(k, view.headers[k]); });
+          var status = Number(view.status) || 200;
+          return new Response(view.body, { status: status, headers: outHeaders });
+        });
+      });
+    });
+  };
+
   function __resource(meta, name) {
     var list = meta.resources || [];
     for (var i = 0; i < list.length; i++) {
@@ -321,6 +423,15 @@ const SHIM: &str = r#"(function () {
           onclick: function () { done(true); },
           ondone: function () { done(false); }
         };
+      },
+      registerInterceptor: function (spec) {
+        spec = spec || {};
+        __wxInterceptors.push({
+          match: spec.match,
+          onRequest: typeof spec.onRequest === 'function' ? spec.onRequest : null,
+          onResponse: typeof spec.onResponse === 'function' ? spec.onResponse : null,
+          script: meta.id
+        });
       },
       info: {
         name: meta.name,
