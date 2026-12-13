@@ -417,6 +417,7 @@ impl App {
             }
             IpcMessage::GmScriptImport => self.import_script(),
             IpcMessage::GmScriptLog => self.open_script_log(),
+            IpcMessage::GmScriptDoc => self.open_script_doc(),
             IpcMessage::GmMenuTrigger { id } => {
                 self.trigger_menu_command(&id);
             }

@@ -15,6 +15,29 @@ use crate::web::shell;
 use crate::web::userscript::runtime;
 use crate::web::userscript::ScriptRegistry;
 
+/// 新建脚本弹框中预填的样例：注册一个页面 fetch 请求/响应拦截器。
+const SCRIPT_SAMPLE: &str = "\
+// 在请求到达服务器之前，调用此函数，您可以在此处修改请求数据
+// e.g. Add/Update/Remove：Queries、Headers、Body
+GM.registerInterceptor({
+  onRequest: async function (context, request) {
+    console.log(request.url);
+    // request.queries[\"name\"] = \"value\";
+    // request.headers[\"X-New-Headers\"] = \"My-Value\";
+    // request.body = await fetch(\"https://www.baidu.com/\").then(r => r.text());
+    return request;
+  },
+  // You can modify the Response Data here before it goes to the client
+  onResponse: async function (context, request, response) {
+    // response.headers[\"Name\"] = \"Value\";
+    // response.statusCode = 200;
+    // var body = JSON.parse(response.body);
+    // body[\"key\"] = \"value\";
+    // response.body = JSON.stringify(body);
+    return response;
+  }
+});";
+
 impl App {
     /// 工具栏/快捷键动作分发，对齐原 `WindowView` 各 `onToolbar*`。
     pub(crate) fn dispatch(&mut self, action: ActionKind) {
@@ -282,6 +305,7 @@ impl App {
             "cdp_port": self.settings.cdp.port,
             "scripts": self.scripts.summaries(),
             "scripts_enabled": self.settings.userscript.enabled,
+            "script_sample": SCRIPT_SAMPLE,
             "menu_commands": self
                 .menu_commands
                 .iter()
@@ -387,6 +411,27 @@ impl App {
             let _ = std::process::Command::new("xdg-open").arg(&dir).spawn();
         }
         self.status_text = format!("日志目录: {}", dir.display());
+        self.refresh_shell();
+    }
+
+    /// 在默认浏览器打开脚本开发文档（GitHub 仓库内的 dev.md）。
+    pub(crate) fn open_script_doc(&mut self) {
+        const DOC_URL: &str = "https://github.com/Demon1110/WxReader/blob/main/docs/userscript-dev.md";
+        #[cfg(target_os = "windows")]
+        {
+            let _ = std::process::Command::new("cmd")
+                .args(["/c", "start", "", DOC_URL])
+                .spawn();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("open").arg(DOC_URL).spawn();
+        }
+        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+        {
+            let _ = std::process::Command::new("xdg-open").arg(DOC_URL).spawn();
+        }
+        self.status_text = "已打开脚本开发文档".to_string();
         self.refresh_shell();
     }
 

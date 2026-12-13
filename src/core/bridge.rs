@@ -234,6 +234,8 @@ pub enum IpcMessage {
     GmScriptImport,
     /// 脚本管理面板：打开脚本运行日志所在目录。
     GmScriptLog,
+    /// 脚本管理面板：在默认浏览器打开脚本开发文档。
+    GmScriptDoc,
     /// 触发脚本经 `GM_registerMenuCommand` 注册的菜单命令。
     GmMenuTrigger { id: String },
     /// 第三方脚本发起跨域请求（`GM_xmlhttpRequest`）。

@@ -427,22 +427,33 @@ fn settings_panel_html() -> String {
         <div id="scripts-list"></div>
       </div>
 
-      <div id="scripts-form" class="scripts-form" hidden>
-        <div class="field">
-          <div class="field-text"><div class="field-name">脚本名称</div></div>
-          <input type="text" id="script-name" placeholder="脚本展示名">
-        </div>
-        <div class="field">
-          <div class="field-text"><div class="field-name">匹配 URL</div></div>
-          <input type="text" id="script-url" placeholder="https://example.com/*">
-        </div>
-        <div class="field field-column">
-          <div class="field-text"><div class="field-name">脚本代码</div><div class="field-desc">可选，留空生成空模板</div></div>
-          <textarea id="script-source" rows="6" placeholder="// 在此编写脚本逻辑"></textarea>
-        </div>
-        <div class="form-actions">
-          <button type="button" class="btn" id="script-cancel">取消</button>
-          <button type="button" class="btn primary" id="script-save">确认添加</button>
+      <div id="scripts-modal" class="script-modal-mask" hidden>
+        <div class="script-modal">
+          <div class="script-modal-head">
+            <div class="script-modal-title">
+              <span class="script-modal-name">编辑脚本</span>
+              <a class="script-modal-doc" id="script-doc">使用文档</a>
+            </div>
+            <button type="button" class="script-modal-close" id="script-close" aria-label="关闭">×</button>
+          </div>
+          <div class="script-modal-body">
+            <div class="field">
+              <div class="field-text"><div class="field-name">名称</div></div>
+              <input type="text" id="script-name" placeholder="请输入">
+            </div>
+            <div class="field">
+              <div class="field-text"><div class="field-name">URL</div></div>
+              <input type="text" id="script-url" placeholder="github.com/api/*">
+            </div>
+            <div class="field field-column">
+              <div class="field-text"><div class="field-name">脚本</div></div>
+              <textarea id="script-source" rows="14" spellcheck="false"></textarea>
+            </div>
+          </div>
+          <div class="script-modal-foot">
+            <button type="button" class="btn" id="script-cancel">取消</button>
+            <button type="button" class="btn primary" id="script-save">保存</button>
+          </div>
         </div>
       </div>
 
@@ -606,13 +617,32 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
   .switch:has(input:checked)::before {{ background: #1677ff; }}
   .switch:has(input:checked)::after {{ transform: translateX(16px); }}
 
-  .scripts-form {{ background: #fff; border-radius: 12px; padding: 6px 18px; margin: 16px 0; box-shadow: 0 1px 3px rgba(0,0,0,.05); }}
+  .script-modal-mask {{
+    position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.35);
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }}
+  .script-modal {{
+    background: #fff; border-radius: 12px; width: 100%; max-width: 560px;
+    max-height: 86vh; display: flex; flex-direction: column;
+    box-shadow: 0 12px 32px rgba(0,0,0,.18);
+  }}
+  .script-modal-head {{ display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 12px; }}
+  .script-modal-title {{ display: flex; align-items: center; gap: 12px; }}
+  .script-modal-name {{ font-size: 16px; font-weight: 600; color: #333; }}
+  .script-modal-doc {{ font-size: 13px; color: #1677ff; text-decoration: none; cursor: pointer; }}
+  .script-modal-doc:hover {{ text-decoration: underline; }}
+  .script-modal-close {{
+    border: none; background: transparent; cursor: pointer; font-size: 20px; color: #999; line-height: 1; padding: 4px;
+  }}
+  .script-modal-close:hover {{ color: #333; }}
+  .script-modal-body {{ padding: 4px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }}
   .field-column {{ flex-direction: column; align-items: stretch; gap: 8px; }}
   .field-column textarea {{
-    width: 100%; min-height: 96px; border: 1px solid #d9d9d9; border-radius: 6px;
-    padding: 8px; font-size: 13px; font-family: inherit; resize: vertical;
+    width: 100%; min-height: 240px; background: #1e1e1e; color: #d4d4d4;
+    border: 1px solid #333; border-radius: 6px; padding: 12px;
+    font-size: 13px; font-family: Consolas, "Courier New", monospace; resize: vertical; line-height: 1.6;
   }}
-  .form-actions {{ display: flex; justify-content: flex-end; gap: 10px; padding: 12px 0; }}
+  .script-modal-foot {{ display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px 16px; }}
 
   .sub-title {{ font-size: 14px; margin: 18px 0 10px; color: #333; }}
   .menu-item {{ display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #fff; border-radius: 10px; padding: 12px 16px; margin-bottom: 10px; }}
@@ -803,15 +833,27 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
   var logBtn = document.getElementById('scripts-log');
   if (logBtn) logBtn.onclick = function () {{ ipc({{ cmd: 'gm_script_log' }}); }};
 
-  // 新建脚本表单
-  var form = document.getElementById('scripts-form');
-  var addBtn = document.getElementById('scripts-add');
-  if (addBtn) addBtn.onclick = function () {{
-    form.hidden = false;
+  // 新建脚本弹框
+  var modal = document.getElementById('scripts-modal');
+  function openScriptModal() {{
+    document.getElementById('script-name').value = '';
+    document.getElementById('script-url').value = '';
+    document.getElementById('script-source').value = PAYLOAD.script_sample || '';
+    modal.hidden = false;
     document.getElementById('script-name').focus();
-  }};
+  }}
+  function closeScriptModal() {{ modal.hidden = true; }}
+
+  var addBtn = document.getElementById('scripts-add');
+  if (addBtn) addBtn.onclick = openScriptModal;
   var cancelBtn = document.getElementById('script-cancel');
-  if (cancelBtn) cancelBtn.onclick = function () {{ form.hidden = true; }};
+  if (cancelBtn) cancelBtn.onclick = closeScriptModal;
+  var closeBtn = document.getElementById('script-close');
+  if (closeBtn) closeBtn.onclick = closeScriptModal;
+
+  var docLink = document.getElementById('script-doc');
+  if (docLink) docLink.onclick = function () {{ ipc({{ cmd: 'gm_script_doc' }}); }};
+
   var saveBtn = document.getElementById('script-save');
   if (saveBtn) saveBtn.onclick = function () {{
     ipc({{
@@ -820,10 +862,7 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
       url: document.getElementById('script-url').value,
       source: document.getElementById('script-source').value
     }});
-    form.hidden = true;
-    document.getElementById('script-name').value = '';
-    document.getElementById('script-url').value = '';
-    document.getElementById('script-source').value = '';
+    closeScriptModal();
   }};
 
   // 通知接口连通性测试
