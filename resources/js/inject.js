@@ -1,4 +1,4 @@
-// --------------------------- 基础支持 ---------------------------
+﻿// --------------------------- 基础支持 ---------------------------
 
 /**
  * 在元素上模拟鼠标按下事件
@@ -225,6 +225,8 @@ function isScrollToEnd() {
  */
 function watchScroll() {
     document.onscroll = function () {
+        // 正文抓取遍历期间屏蔽翻章动作，避免被误判为读到章末。
+        if (Capture.traversing) return;
         if (isScrollToEnd()) {
             sendAction(Action.ScrollToEnd);
         }
@@ -235,6 +237,8 @@ function watchScroll() {
  * 切换下一章
  */
 function nextChapter() {
+    // 正文抓取遍历期间禁止翻章，避免清掉已捕获条目。
+    if (Capture.traversing) return;
     if (isPageLoading()) return;
 
     resetCapturedText();
@@ -292,6 +296,7 @@ function doScroll(offset_y = 0) {
 
 const Capture = {
     installed: false,
+    traversing: false,
     entries: [],
     seen: new Set()
 };
@@ -324,9 +329,18 @@ function installCanvasCapture() {
     };
 }
 
-/** 按基线坐标把捕获条目聚合成行，返回纯文本。 */
-function assembleCapturedText() {
-    if (Capture.entries.length === 0) return '';
+/** 清洗单段文本：去除零宽字符与多余空白。 */
+function cleanCapturedText(s) {
+    return String(s).split('').filter(function (ch) {
+        var c = ch.charCodeAt(0);
+        return c !== 0x200B && c !== 0x200C && c !== 0x200D && c !== 0xFEFF;
+    }).join('')
+    .replace(/[ \t]+/g, " ")
+    .trim();
+}
+
+/** 把捕获条目按基线坐标聚合成行，返回每行的首行横坐标与文本。 */
+function captureLines() {
     const sorted = Capture.entries.slice().sort((a, b) => a.y - b.y || a.x - b.x);
     const rows = [];
     let current = null;
@@ -338,9 +352,57 @@ function assembleCapturedText() {
             current.items.push(entry);
         }
     }
-    return rows
-        .map(row => row.items.sort((a, b) => a.x - b.x).map(item => item.t).join(''))
-        .join('\n');
+    return rows.map(row => {
+        row.items.sort((a, b) => a.x - b.x);
+        return { y: row.y0, x: row.items[0].x, text: row.items.map(item => item.t).join('') };
+    });
+}
+
+/** 取行距众数（段内行距），作为段间距判定基准。 */
+function modeGap(gaps) {
+    const freq = {};
+    let best = 0, bestN = 0;
+    for (const g of gaps) {
+        freq[g] = (freq[g] || 0) + 1;
+        if (freq[g] > bestN) { bestN = freq[g]; best = g; }
+    }
+    return best;
+}
+
+/**
+ * 按段间距把视觉折行合并回段落。
+ * Canvas 段首不做横坐标缩进，段落边界只能靠垂直行距：段间距明显大于段内行距。
+ */
+function mergeParagraphs(lines) {
+    const clean = [];
+    for (const line of lines) {
+        const text = cleanCapturedText(line.text);
+        if (text) clean.push({ y: line.y, text });
+    }
+    if (clean.length === 0) return '';
+
+    const gaps = [];
+    for (let i = 1; i < clean.length; i++) gaps.push(clean[i].y - clean[i - 1].y);
+    const lineGap = gaps.length > 0 ? modeGap(gaps) : 0;
+    // 阈值取段内行距的 1.35 倍；无基准时退化为固定 100px。
+    const paraGap = lineGap > 0 ? lineGap * 1.35 : 100;
+
+    const paragraphs = [clean[0].text];
+    for (let i = 1; i < clean.length; i++) {
+        const gap = clean[i].y - clean[i - 1].y;
+        if (gap > paraGap) {
+            paragraphs.push(clean[i].text);
+        } else {
+            paragraphs[paragraphs.length - 1] += clean[i].text;
+        }
+    }
+    return paragraphs.join('\n\n');
+}
+
+/** 聚合当前已捕获条目为带段落分隔的纯文本。 */
+function assembleCapturedText() {
+    if (Capture.entries.length === 0) return '';
+    return mergeParagraphs(captureLines());
 }
 
 /** 清空已捕获条目（翻章后调用，避免跨章串文）。 */
@@ -349,14 +411,54 @@ function resetCapturedText() {
     Capture.seen = new Set();
 }
 
-/** 触发一次正文抓取并回传 Rust。 */
+/**
+ * 逐步滚动遍历整章，边滚边累积上屏文字，到底后回调。
+ * 长章为虚拟渲染，只抓可视区会漏字，需滚动遍历把已渲染内容全部截获。
+ */
+function traverseChapter(onDone) {
+    Capture.traversing = true;
+    scroll({ left: 0, top: 0, behavior: 'auto' });
+    let stable = 0;
+    let prevH = 0;
+
+    const step = () => {
+        if (isPageLoading()) {
+            setTimeout(step, 300);
+            return;
+        }
+        const h = document.documentElement.scrollHeight || document.body.scrollHeight;
+        if (isScrollToEnd()) {
+            // 虚拟滚动会边滚边加载，高度增长期间不算到底；高度连续多次
+            // 不再增长且仍在底部，才判定整章遍历完成。
+            stable = h === prevH ? stable + 1 : 0;
+            prevH = h;
+            if (stable >= 3) {
+                Capture.traversing = false;
+                onDone();
+                return;
+            }
+        } else {
+            stable = 0;
+            prevH = h;
+            const top = document.documentElement.scrollTop || document.body.scrollTop;
+            const vh = document.documentElement.clientHeight || document.body.clientHeight;
+            scroll({ left: 0, top: top + vh * 0.9, behavior: 'auto' });
+        }
+        setTimeout(step, 250);
+    };
+    setTimeout(step, 300);
+}
+
+/** 触发一次正文抓取：先遍历整章，聚合后回传 Rust。 */
 function captureChapterText() {
-    const text = assembleCapturedText();
-    if (typeof window.sendChapterText === 'function') {
-        window.sendChapterText(text);
-    }
-    const count = text.replace(/\s/g, '').length;
-    updateState(`已抓取正文 ${count} 字`);
+    traverseChapter(() => {
+        const text = assembleCapturedText();
+        if (typeof window.sendChapterText === 'function') {
+            window.sendChapterText(text);
+        }
+        const count = text.replace(/\s/g, '').length;
+        updateState(`已抓取正文 ${count} 字`);
+    });
 }
 
 window.onload = function () {
