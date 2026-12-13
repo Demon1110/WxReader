@@ -103,6 +103,7 @@ src/
 
 config/default.yaml    # 全局配置模板（编译期内嵌兜底）
 resources/             # 图标、HTML、收款码、注入脚本等静态资源
+docs/cdp.md           # CDP 调试规范与接口能力说明
 ```
 
 ## 架构说明
