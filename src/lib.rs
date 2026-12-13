@@ -10,7 +10,7 @@ pub mod web;
 
 /// 应用入口：初始化日志、加载配置、打开 CDP 调试端口并启动主窗口。
 pub fn main_entry() {
-    // 初始化文件日志，写入运行目录 `logs/wxreader.log`。
+    // 初始化文件日志，写入数据目录 `logs/wxreader.log`。
     let log_path = core::log::init();
     core::log::info(&format!("WxReader 启动，日志文件 {}", log_path.display()));
     // 先读取全局 YAML 配置，作为窗口、节拍、CDP 与阅读参数的默认来源。

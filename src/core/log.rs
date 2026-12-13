@@ -1,4 +1,4 @@
-//! 轻量文件日志：写入运行目录 `logs/wxreader.log`，按行追加，带本地时间戳。
+//! 轻量文件日志：写入 AppData 数据目录 `logs/wxreader.log`，按行追加，带本地时间戳。
 //!
 //! 不引入额外日志框架；低频日志直接追加写文件，失败时静默忽略，不影响主流程。
 
@@ -6,10 +6,11 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::PathBuf;
 
-/// 日志文件所在目录：运行目录下 `logs`。
+use crate::core::settings::AppConfig;
+
+/// 日志文件所在目录：数据目录下 `logs`（`%LOCALAPPDATA%\WxReader\logs`）。
 fn log_dir() -> PathBuf {
-    let base = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    base.join("logs")
+    AppConfig::config_dir().join("logs")
 }
 
 /// 日志文件完整路径。

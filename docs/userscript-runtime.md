@@ -176,7 +176,7 @@ userscript:
 
 ### 运行日志
 
-应用启动即初始化文件日志，追加写入运行目录 `logs/wxreader.log`，每行带本地时间戳与级别（`INFO` / `WARN` / `ERROR`）；脚本错误、XHR 成败与脚本加载数量均会记录。
+应用启动即初始化文件日志，追加写入数据目录 `logs/wxreader.log`（`%LOCALAPPDATA%\WxReader\logs`），每行带本地时间戳与级别（`INFO` / `WARN` / `ERROR`）；脚本错误、XHR 成败与脚本加载数量均会记录。
 
 ## 12. 落地里程碑
 
