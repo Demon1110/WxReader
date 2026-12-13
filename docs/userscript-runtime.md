@@ -186,6 +186,7 @@ userscript:
 4. **管理界面与样例**（已落地）：设置面板「脚本管理」页签提供脚本列表、启停开关与重载；注册的菜单命令在面板内点击触发；随包示例脚本与开发指南见 `docs/userscript-dev.md`。
 5. **剪贴板与远程依赖**（已落地）：`GM_setClipboard` 经 Windows 原生 API 写入系统剪贴板；`@require` 本地路径直接加载，远程脚本在 `allow_remote_require` 开关放开后下载到脚本目录 `cache/` 并复用缓存，`@resource` 远程字节命中缓存后包成 data URL。
 6. **下载 / 通知 / SPA 重载**（已落地）：`GM_download` 宿主下载到 `downloads/`（支持 `saveAs` 选目录与成功/失败回调）；`GM_notification` 状态栏展示并记日志，支持点击与超时回调；垫片包装 history API 监听路由切换，宿主按新地址重新装配匹配脚本，已执行脚本不重复跑；`@require` 跨脚本去重共享，远程缓存 7 天 TTL；启动时把旧 Roaming 配置迁移到 Local 目录并备份。
+7. **页面请求拦截**（已落地）：垫片包装原生 `fetch`，脚本经 `GM_registerInterceptor` 注册 `match/onRequest/onResponse`，请求发出前可改 method/url/headers/body，响应回来后可改 status/headers/body；钩子支持异步 Promise，多拦截器按注册顺序链式执行；`XMLHttpRequest` 与 WebView 原生资源/导航拦截尚未纳入。
 
 ### 已实现 GM 方法（对应 §8）
 
@@ -200,6 +201,7 @@ userscript:
 | 下载 | `GM_download` | 已落地，下载到 `downloads/`，支持 `saveAs` 选目录与 onload/onerror 回调 |
 | 通知 | `GM_notification` | 已落地，状态栏展示 + 日志，支持 onclick/ondone/timeout；系统级通知预留 |
 | 资源 | `GM_getResourceURL` / `GM_getResourceText` | 已落地，本地文件、data URL 与远程缓存；未命中缓存的远程回退原 URL |
+| 拦截器 | `GM_registerInterceptor` | 已落地，包装页面 `fetch`；onRequest/onResponse 改请求/响应；XHR 与原生资源未拦截 |
 
 ## 13. 风险与待实测
 
@@ -207,6 +209,7 @@ userscript:
 - **GM API 完整度**：下载、通知已落地；跨域 Cookie（`GM_cookie`）仍未支持，垫片仅可读当前页同源 `document.cookie`。
 - **远程脚本安全面**：远程 `@require` / `@resource` 落地本地缓存与 7 天 TTL；暂无来源校验与完整性校验，放开开关前需在文档提示可信脚本。
 - **多脚本依赖**：`@require` 跨脚本去重共享，同一依赖只前置一次；循环依赖尚未检测处理。
+- **fetch 拦截边界**：拦截器只包装页面 `fetch`，走 `XMLHttpRequest` 或 WebView 原生发起的资源/导航请求钩子收不到；请求体仅文本透传，`FormData`/读流的结构化改写待补；响应 body 读取一次后重建 Response，二进制接口不建议改 body。
 - **选择器漂移**：第三方脚本自身维护页面选择器；宿主侧不绑定阅读页内部类名。
 
 ## 14. 待确认决策点（含推荐默认）

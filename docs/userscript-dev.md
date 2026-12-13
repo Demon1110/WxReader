@@ -193,6 +193,44 @@ var tip = GM.getResourceText('tipText');
 
 返回句柄含 `id / onclick() / ondone()`；系统级原生通知暂未接入。
 
+### 5.10 请求拦截器
+
+`GM.registerInterceptor` 注册一个页面 `fetch` 请求/响应拦截器：请求到达服务器前先经过 `onRequest`（可改 query/headers/body），响应回到业务代码前经过 `onResponse`（可改 status/headers/body）。
+
+```js
+GM.registerInterceptor({
+  match: /weread\.qq\.com\/web\/reader/,   // 正则 / 字符串 / 数组，缺省匹配全部
+  onRequest: async function (context, request) {
+    request.headers['X-Custom'] = '1';
+    // request.url / request.method / request.body 均可改
+    return request;
+  },
+  onResponse: async function (context, request, response) {
+    response.status = 200;
+    // response.headers / response.body 文本可改
+    return response;
+  }
+});
+```
+
+`spec` 字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `match` | RegExp \| string \| Array | 匹配请求 URL；正则原样测试，字符串子串包含，数组任一命中；缺省匹配全部 |
+| `onRequest` | `(context, request) => request \| Promise<request>` | 发出前回调，可改 `method/url/headers/body` |
+| `onResponse` | `(context, request, response) => response \| Promise<response>` | 响应回来后回调，可改 `status/headers/body` |
+
+`context` 含 `url / method / script`；`request`/`response` 为普通对象。钩子可返回 Promise，垫片异步等待；多个拦截器按注册顺序链式执行。
+
+**限制**：
+
+- 第一版只拦截页面 `fetch`，`XMLHttpRequest` 尚未包装。
+- 请求体以文本形式透传；`FormData`/`Blob`/读流的结构化改写暂不支持。
+- 响应体改写需先读成文本再重建 Response；二进制接口（图片等）不建议改 body。
+- 拦截器在脚本运行期注册后常驻，脚本禁用不动态注销。
+- WebView 原生发起的资源/导航请求不在垫片层拦截范围内。
+
 ## 6. 执行隔离与错误处理
 
 - 每个脚本以独立 IIFE 包装，顶层变量互不泄漏。
@@ -203,6 +241,7 @@ var tip = GM.getResourceText('tipText');
 
 - 远程 `@require` / `@resource` 下载受 `userscript.allow_remote_require` 开关控制（默认关）；内容缓存到脚本目录 `cache/`，有效期 7 天，过期重新下载，失败回退旧缓存。暂无来源校验与完整性校验。
 - `GM_download`、`GM_notification` 已支持；SPA 路由切换后会按新地址自动重新装配匹配脚本，已执行脚本不重复跑。
+- 请求拦截器已支持页面 `fetch` 的 `onRequest/onResponse` 改写；`XMLHttpRequest` 尚未包装，WebView 原生资源/导航不在拦截范围；请求体仅文本透传，`FormData`/流的结构化改写暂不支持。
 - 多脚本 `@require` 跨脚本去重共享：同一依赖只前置一次；循环依赖尚未检测处理。
 - 未支持跨域 Cookie 访问（`GM_cookie`）；垫片仅可经 `document.cookie` 读取当前页同源 Cookie。
 - 非 Windows 平台剪贴板写入与系统提示音预留未实现。
