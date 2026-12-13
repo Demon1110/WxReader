@@ -295,6 +295,7 @@ fn settings_panel_html() -> String {
     <button type="button" class="tab active" data-tab="reading">阅读设置</button>
     <button type="button" class="tab" data-tab="push">推送设置</button>
     <button type="button" class="tab" data-tab="advanced">高级设置</button>
+    <button type="button" class="tab" data-tab="scripts">脚本管理</button>
   </nav>
   <section class="content">
     <div class="pane" data-pane="reading">
@@ -395,6 +396,16 @@ fn settings_panel_html() -> String {
         <div class="field"><div class="field-text"><div class="field-name">CDP 地址</div></div><input type="text" id="set-cdp-host"></div>
         <div class="field"><div class="field-text"><div class="field-name">CDP 端口</div></div><input type="number" id="set-cdp-port" min="1" max="65535"></div>
       </div>
+    </div>
+
+    <div class="pane" data-pane="scripts" hidden>
+      <div class="pane-head">
+        <h2 class="pane-title">脚本管理</h2>
+        <button type="button" class="btn" id="scripts-reload">重载脚本</button>
+      </div>
+      <div id="scripts-list" class="script-list"></div>
+      <h3 class="sub-title">菜单命令</h3>
+      <div id="menu-list" class="menu-list"></div>
     </div>
   </section>
   <footer class="footer">
@@ -515,6 +526,21 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
   .tip.bad {{ color: #d4380d; }}
   .footer {{ display: flex; justify-content: flex-end; gap: 10px; padding: 14px 28px; background: #fff; border-top: 1px solid #ececec; }}
   .btn.primary {{ background: #1677ff; border-color: #1677ff; color: #fff; }}
+
+  /* ---- 脚本管理面板 ---- */
+  .pane-head {{ display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }}
+  .script-item {{ background: #fff; border-radius: 12px; padding: 14px 18px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.05); }}
+  .script-main {{ display: flex; align-items: center; justify-content: space-between; gap: 16px; }}
+  .script-name {{ font-size: 14px; color: #333; }}
+  .script-meta {{ font-size: 12px; color: #999; margin-top: 4px; }}
+  .script-matches {{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }}
+  .match-tag {{ font-size: 11px; color: #1677ff; background: #e8f3ff; border-radius: 4px; padding: 2px 8px; }}
+  .script-error {{ font-size: 12px; color: #d4380d; margin-top: 6px; }}
+  .sub-title {{ font-size: 14px; margin: 18px 0 10px; color: #333; }}
+  .menu-item {{ display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #fff; border-radius: 10px; padding: 12px 16px; margin-bottom: 10px; }}
+  .menu-text {{ font-size: 13px; color: #333; }}
+  .menu-script {{ font-size: 11px; color: #999; }}
+  .empty-tip {{ font-size: 12px; color: #999; padding: 12px 0; }}
 </style>
 </head>
 <body>
@@ -595,6 +621,108 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
     document.getElementById('set-cdp-port').value = PAYLOAD.cdp_port;
   }}
 
+  // ---- 脚本管理：渲染脚本列表与菜单命令 ----
+  function escapeText(s) {{ return String(s == null ? '' : s); }}
+
+  function renderScripts(scripts, menus) {{
+    var list = document.getElementById('scripts-list');
+    var menuList = document.getElementById('menu-list');
+    if (!list || !menuList) return;
+
+    scripts = scripts || [];
+    menus = menus || [];
+
+    if (scripts.length === 0) {{
+      list.innerHTML = '<div class="empty-tip">暂无脚本，可将 .user.js 放入脚本目录后点重载</div>';
+    }} else {{
+      list.innerHTML = '';
+      scripts.forEach(function (s) {{
+        var item = document.createElement('div');
+        item.className = 'script-item';
+
+        var main = document.createElement('div');
+        main.className = 'script-main';
+
+        var info = document.createElement('div');
+        var name = document.createElement('div');
+        name.className = 'script-name';
+        name.textContent = escapeText(s.name);
+        var meta = document.createElement('div');
+        meta.className = 'script-meta';
+        meta.textContent = escapeText(s.namespace || s.id);
+        info.appendChild(name);
+        info.appendChild(meta);
+
+        var tags = document.createElement('div');
+        tags.className = 'script-matches';
+        (s.matches || []).forEach(function (m) {{
+          var tag = document.createElement('span');
+          tag.className = 'match-tag';
+          tag.textContent = escapeText(m);
+          tags.appendChild(tag);
+        }});
+        info.appendChild(tags);
+
+        var toggle = document.createElement('label');
+        toggle.className = 'switch';
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !!s.enabled;
+        cb.onchange = function () {{
+          ipc({{ cmd: 'gm_script_toggle', id: s.id, enabled: cb.checked }});
+        }};
+        toggle.appendChild(cb);
+
+        main.appendChild(info);
+        main.appendChild(toggle);
+        item.appendChild(main);
+
+        if (s.error) {{
+          var err = document.createElement('div');
+          err.className = 'script-error';
+          err.textContent = escapeText(s.error);
+          item.appendChild(err);
+        }}
+        list.appendChild(item);
+      }});
+    }}
+
+    if (menus.length === 0) {{
+      menuList.innerHTML = '<div class="empty-tip">脚本未注册菜单命令</div>';
+    }} else {{
+      menuList.innerHTML = '';
+      menus.forEach(function (m) {{
+        var item = document.createElement('div');
+        item.className = 'menu-item';
+        var left = document.createElement('div');
+        var text = document.createElement('div');
+        text.className = 'menu-text';
+        text.textContent = escapeText(m.text);
+        var script = document.createElement('div');
+        script.className = 'menu-script';
+        script.textContent = escapeText(m.script);
+        left.appendChild(text);
+        left.appendChild(script);
+        var btn = document.createElement('button');
+        btn.className = 'btn';
+        btn.textContent = '执行';
+        btn.onclick = function () {{
+          ipc({{ cmd: 'gm_menu_trigger', id: m.id }});
+        }};
+        item.appendChild(left);
+        item.appendChild(btn);
+        menuList.appendChild(item);
+      }});
+    }}
+  }}
+
+  renderScripts(PAYLOAD.scripts, PAYLOAD.menu_commands);
+
+  var reloadBtn = document.getElementById('scripts-reload');
+  if (reloadBtn) reloadBtn.onclick = function () {{
+    ipc({{ cmd: 'gm_script_reload' }});
+  }};
+
   // 通知接口连通性测试
   var testBtn = document.getElementById('set-test');
   if (testBtn) testBtn.onclick = function () {{
@@ -639,7 +767,8 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
       if (!tip) return;
       tip.className = ok ? 'tip ok' : 'tip bad';
       tip.textContent = ok ? 'OK' : 'BAD';
-    }}
+    }},
+    refreshScripts: renderScripts
   }};
 }})();
 </script>

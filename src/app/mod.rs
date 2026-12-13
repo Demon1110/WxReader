@@ -73,7 +73,6 @@ struct App {
     /// 正在翻章过程中，忽略重复的到底事件，避免并发连跳。
     flipping: bool,
     /// 第三方用户脚本注册表（油猴兼容运行时）。
-    #[allow(dead_code)]
     scripts: ScriptRegistry,
     /// 第三方脚本键值存储。
     store: ScriptStore,
@@ -367,6 +366,24 @@ impl App {
                 crate::core::log::error(&format!("[脚本 {script}] {message}"));
                 self.status_text = format!("[脚本 {script}] {}", message);
                 self.refresh_shell();
+            }
+            IpcMessage::GmScriptToggle { id, enabled } => {
+                self.scripts.set_enabled(&id, enabled);
+                crate::core::log::info(&format!(
+                    "脚本 {id} {}",
+                    if enabled { "启用" } else { "禁用" }
+                ));
+            }
+            IpcMessage::GmScriptReload => {
+                self.scripts.reload(&self.settings);
+                crate::core::log::info(&format!(
+                    "重新扫描脚本目录，共 {} 个",
+                    self.scripts.summaries().len()
+                ));
+                self.refresh_script_panel();
+            }
+            IpcMessage::GmMenuTrigger { id } => {
+                self.trigger_menu_command(&id);
             }
             IpcMessage::GmXhr { id, method, url, headers, data, timeout, response_type, anonymous } => {
                 let req = Box::new(GmXhrRequest {

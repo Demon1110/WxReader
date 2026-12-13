@@ -278,6 +278,14 @@ impl App {
             "api_port": self.settings.api.port,
             "cdp_host": self.settings.cdp.host,
             "cdp_port": self.settings.cdp.port,
+            "scripts": self.scripts.summaries(),
+            "menu_commands": self
+                .menu_commands
+                .iter()
+                .map(|(id, c)| {
+                    json!({ "id": id, "text": c.text, "script": c.script })
+                })
+                .collect::<Vec<_>>(),
         })
     }
 
@@ -322,7 +330,6 @@ impl App {
     }
 
     /// 触发脚本经 `GM_registerMenuCommand` 注册的菜单命令；回调在页面垫片中执行。
-    #[allow(dead_code)]
     pub(crate) fn trigger_menu_command(&mut self, id: &str) {
         if !self.menu_commands.contains_key(id) {
             return;
@@ -332,6 +339,19 @@ impl App {
             "if (window.__wxMenu && window.__wxMenu[{key}]) {{ window.__wxMenu[{key}].fn(); }}"
         );
         self.reader.eval(&js);
+    }
+
+    /// 重载脚本后，把最新脚本列表与菜单命令回填到脚本管理面板。
+    pub(crate) fn refresh_script_panel(&mut self) {
+        let payload = self.build_settings_payload();
+        let scripts = payload.get("scripts").cloned().unwrap_or(json!([]));
+        let menus = payload.get("menu_commands").cloned().unwrap_or(json!([]));
+        if let Some(dialog) = &self.dialog {
+            let js = format!(
+                "if (window.App && window.App.refreshScripts) {{ window.App.refreshScripts({scripts}, {menus}); }}"
+            );
+            let _ = dialog.evaluate_script(&js);
+        }
     }
 }
 

@@ -255,3 +255,44 @@ fn read_state(dir: &Path) -> RegistryState {
         .unwrap_or_default()
 }
 
+/// 脚本管理面板展示用摘要（不含脚本正文与内部路径）。
+#[derive(Debug, Clone, Serialize)]
+pub struct ScriptSummary {
+    /// 稳定标识。
+    pub id: String,
+    /// 展示名（裸脚本退化为文件名）。
+    pub name: String,
+    /// 命名空间。
+    pub namespace: String,
+    /// `@match` 标准匹配模式。
+    pub matches: Vec<String>,
+    /// 是否启用。
+    pub enabled: bool,
+    /// 不可用原因；`None` 表示正常。
+    pub error: Option<String>,
+}
+
+impl ScriptRegistry {
+    /// 全部脚本的面板摘要。
+    pub fn summaries(&self) -> Vec<ScriptSummary> {
+        self.scripts
+            .iter()
+            .map(|s| {
+                let (name, namespace, matches) = s
+                    .manifest
+                    .as_ref()
+                    .map(|m| (m.name.clone(), m.namespace.clone(), m.matches.clone()))
+                    .unwrap_or_else(|| (s.file_name.clone(), String::new(), Vec::new()));
+                ScriptSummary {
+                    id: s.id.clone(),
+                    name,
+                    namespace,
+                    matches,
+                    enabled: s.enabled,
+                    error: s.error.clone(),
+                }
+            })
+            .collect()
+    }
+}
+

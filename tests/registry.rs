@@ -44,3 +44,33 @@ fn scans_scripts_and_persists_toggle() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn summaries_expose_name_match_and_enabled() {
+    let dir = std::env::temp_dir().join(format!("wxreader-registry-sum-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+
+    let script = concat!(
+        "// ==UserScript==\n",
+        "// @name 示例摘要\n",
+        "// @namespace wxreader/demo\n",
+        "// @match https://weread.qq.com/web/reader/*\n",
+        "// ==/UserScript==\n",
+        "console.log('ok');\n"
+    );
+    fs::write(dir.join("demo.user.js"), script).expect("写入脚本");
+
+    let cfg = test_config(&dir);
+    let registry = ScriptRegistry::load(&cfg);
+
+    let summaries = registry.summaries();
+    assert_eq!(summaries.len(), 1);
+    let summary = &summaries[0];
+    assert_eq!(summary.name, "示例摘要");
+    assert_eq!(summary.namespace, "wxreader/demo");
+    assert_eq!(summary.matches, vec!["https://weread.qq.com/web/reader/*"]);
+    assert!(summary.enabled);
+    assert!(summary.error.is_none());
+
+    let _ = fs::remove_dir_all(&dir);
+}

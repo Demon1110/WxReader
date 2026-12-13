@@ -218,6 +218,12 @@ pub enum IpcMessage {
     },
     /// 第三方脚本执行异常上报。
     GmError { script: String, message: String },
+    /// 脚本管理面板：启停指定脚本。
+    GmScriptToggle { id: String, enabled: bool },
+    /// 脚本管理面板：重新扫描脚本目录并刷新列表。
+    GmScriptReload,
+    /// 触发脚本经 `GM_registerMenuCommand` 注册的菜单命令。
+    GmMenuTrigger { id: String },
     /// 第三方脚本发起跨域请求（`GM_xmlhttpRequest`）。
     GmXhr {
         /// 请求 ID，用于关联回调。
