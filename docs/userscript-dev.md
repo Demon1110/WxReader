@@ -203,6 +203,7 @@ GM.registerInterceptor({
   onRequest: async function (context, request) {
     request.headers['X-Custom'] = '1';
     // request.url / request.method / request.body 均可改
+    // request.forward = 'host';  // 置为 host 改由宿主代发，绕过 WebView 同源策略
     return request;
   },
   onResponse: async function (context, request, response) {
@@ -218,10 +219,16 @@ GM.registerInterceptor({
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `match` | RegExp \| string \| Array | 匹配请求 URL；正则原样测试，字符串子串包含，数组任一命中；缺省匹配全部 |
-| `onRequest` | `(context, request) => request \| Promise<request>` | 发出前回调，可改 `method/url/headers/body` |
+| `onRequest` | `(context, request) => request \| Promise<request>` | 发出前回调，可改 `method/url/headers/body/forward` |
 | `onResponse` | `(context, request, response) => response \| Promise<response>` | 响应回来后回调，可改 `status/headers/body` |
 
 `context` 含 `url / method / script`；`request`/`response` 为普通对象。钩子可返回 Promise，垫片异步等待；多个拦截器按注册顺序链式执行。
+
+**宿主转发**：在 `onRequest` 里把 `request.forward` 置为 `'host'`，该请求即改由宿主 `GM_xmlhttpRequest` 链路（reqwest 后台线程）代发，绕过 WebView 同源策略与 CORS 限制；响应回到垫片后仍走 `onResponse` 改写，再重建 Response 返回页面。缺省 `'browser'` 走页面原生 fetch。
+
+- 宿主请求是独立 HTTP 客户端，**不携带** WebView 站点 Cookie；需要鉴权时由脚本在 `headers` 手动加 `Cookie`。
+- 转发复用 `gm_xhr` IPC 链路；宿主代发失败会以 `TypeError` 拒绝该 fetch Promise。
+- 目标服务器仍按自身鉴权/跨域策略响应，宿主转发不保证一定能读取受限数据。
 
 **限制**：
 
@@ -241,7 +248,7 @@ GM.registerInterceptor({
 
 - 远程 `@require` / `@resource` 下载受 `userscript.allow_remote_require` 开关控制（默认关）；内容缓存到脚本目录 `cache/`，有效期 7 天，过期重新下载，失败回退旧缓存。暂无来源校验与完整性校验。
 - `GM_download`、`GM_notification` 已支持；SPA 路由切换后会按新地址自动重新装配匹配脚本，已执行脚本不重复跑。
-- 请求拦截器已支持页面 `fetch` 的 `onRequest/onResponse` 改写；`XMLHttpRequest` 尚未包装，WebView 原生资源/导航不在拦截范围；请求体仅文本透传，`FormData`/流的结构化改写暂不支持。
+- 请求拦截器已支持页面 `fetch` 的 `onRequest/onResponse` 改写，可标记 `forward='host'` 转发宿主代发绕过 CORS；宿主请求为独立客户端，不携带站点 Cookie。`XMLHttpRequest` 尚未包装，WebView 原生资源/导航不在拦截范围；请求体仅文本透传，`FormData`/流的结构化改写暂不支持。
 - 多脚本 `@require` 跨脚本去重共享：同一依赖只前置一次；循环依赖尚未检测处理。
 - 未支持跨域 Cookie 访问（`GM_cookie`）；垫片仅可经 `document.cookie` 读取当前页同源 Cookie。
 - 非 Windows 平台剪贴板写入与系统提示音预留未实现。
