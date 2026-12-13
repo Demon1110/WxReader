@@ -183,7 +183,7 @@ userscript:
 1. **解析与注册**（已落地）：元数据解析、匹配器、目录扫描、注册表与启停持久化。
 2. **基础 GM API**（已落地）：脚本键值存储落盘、`addStyle`/`addElement`、菜单命令注册与触发、`GM_info`、剪贴板请求转发；脚本 IIFE 独立作用域、按 `@run-at` 调度、执行错误捕获上报。
 3. **跨域请求**（已落地）：`GM_xmlhttpRequest` 宿主实现（reqwest 阻塞请求、后台线程派发、结果经事件循环回垫片触发 onload/onerror）；`@resource` 本地/data URL 资源解析与读取。
-4. **管理界面与样例**（已落地）：设置面板「脚本管理」按 **名称 / 启用 / URL** 表格列出脚本，支持单条启停、顶部总开关；面板内可「+ 添加」脚本、「导入」本地 `.user.js`/`.js` 文件、「日志」打开运行日志目录；注册的菜单命令在面板内点击触发；随包示例脚本与开发指南见 `docs/userscript-dev.md`。
+4. **管理界面与样例**（已落地）：设置面板「脚本管理」按 **名称 / 启用 / URL** 表格列出脚本，支持单条启停、顶部总开关；「+ 添加」弹出编辑弹框（名称 / URL / 深色脚本框，预填 `GM.registerInterceptor` 拦截器样例），头部「使用文档」在默认浏览器打开开发指南；「导入」本地 `.user.js`/`.js` 文件、「日志」打开运行日志目录；注册的菜单命令在面板内点击触发；随包示例脚本见 `docs/userscript-dev.md`。
 5. **剪贴板与远程依赖**（已落地）：`GM_setClipboard` 经 Windows 原生 API 写入系统剪贴板；`@require` 本地路径直接加载，远程脚本在 `allow_remote_require` 开关放开后下载到脚本目录 `cache/` 并复用缓存，`@resource` 远程字节命中缓存后包成 data URL。
 6. **下载 / 通知 / SPA 重载**（已落地）：`GM_download` 宿主下载到 `downloads/`（支持 `saveAs` 选目录与成功/失败回调）；`GM_notification` 状态栏展示并记日志，支持点击与超时回调；垫片包装 history API 监听路由切换，宿主按新地址重新装配匹配脚本，已执行脚本不重复跑；`@require` 跨脚本去重共享，远程缓存 7 天 TTL；启动时把旧 Roaming 配置迁移到 Local 目录并备份。
 7. **页面请求拦截**（已落地）：垫片包装原生 `fetch`，脚本经 `GM_registerInterceptor` 注册 `match/onRequest/onResponse`，请求发出前可改 method/url/headers/body，响应回来后可改 status/headers/body；`forward='host'` 时复用 `gm_xhr` 链路交宿主 reqwest 代发，绕过 WebView 同源策略，响应回垫片再跑 onResponse；钩子支持异步 Promise，多拦截器链式执行；`XMLHttpRequest` 与 WebView 原生资源/导航拦截尚未纳入。
