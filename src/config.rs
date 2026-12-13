@@ -27,6 +27,9 @@ pub struct Preferences {
     /// 是否处于自动阅读状态
     #[serde(rename = "reader.scrollable", default = "default_false")]
     pub scrollable: bool,
+    /// 听读语速（0.5–2.0，1.0 为正常语速）
+    #[serde(rename = "reader.tts_rate", default = "default_rate")]
+    pub tts_rate: f64,
     /// 工具栏是否展开（原 pinned 语义：收起/展开）
     #[serde(rename = "reader.pinned", default = "default_true")]
     pub pinned: bool,
@@ -75,6 +78,9 @@ fn default_step() -> i32 {
 fn default_false() -> bool {
     false
 }
+fn default_rate() -> f64 {
+    1.0
+}
 fn default_true() -> bool {
     true
 }
@@ -94,6 +100,7 @@ impl Default for Preferences {
             speed: default_speed(),
             step: default_step(),
             scrollable: default_false(),
+            tts_rate: default_rate(),
             pinned: default_true(),
             latest_url: default_url(),
             win_rect: default_rect(),
@@ -160,6 +167,9 @@ impl Preferences {
         if self.step <= 0 {
             self.step = default.step;
         }
+        if !(0.5..=2.0).contains(&self.tts_rate) {
+            self.tts_rate = default.tts_rate;
+        }
     }
 
     /// 写入磁盘。
@@ -178,5 +188,10 @@ impl Preferences {
     /// 步幅限制在 1-10。
     pub fn clamp_step(step: i32) -> i32 {
         step.clamp(1, 10)
+    }
+
+    /// 听读语速限制在 0.5–2.0。
+    pub fn clamp_rate(rate: f64) -> f64 {
+        rate.clamp(0.5, 2.0)
     }
 }

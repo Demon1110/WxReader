@@ -54,6 +54,7 @@ pub enum IpcMessage {
     Options {
         speed: i32,
         step: i32,
+        tts_rate: f64,
         notice_url: String,
     },
     /// 定时表单提交。
@@ -68,6 +69,8 @@ pub enum IpcMessage {
     CloseDialog,
     /// 抓取到的当前章正文（Canvas 拦截原型）。
     ChapterText { text: String },
+    /// 当前章朗读结束（用于逐章连读自动翻章）。
+    TtsFinished,
 }
 
 /// 解析 IPC 文本消息。

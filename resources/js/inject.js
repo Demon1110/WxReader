@@ -535,6 +535,25 @@ function ttsPickVoice() {
         || null;
 }
 
+/** 设置听读语速（0.5–2.0）。 */
+function ttsSetRate(rate) {
+    const r = Number(rate);
+    Tts.rate = Number.isFinite(r) ? Math.min(2.0, Math.max(0.5, r)) : 1.0;
+}
+
+/**
+ * 按朗读进度比例跟随滚动阅读区。
+ * 正文由 canvas 位图绘制、无对应 DOM 段落节点，故不做节点高亮，仅做视觉跟随。
+ */
+function ttsFollowScroll() {
+    if (Tts.lines.length <= 1) return;
+    const ratio = Tts.index / Tts.lines.length;
+    const max = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+    if (max > 0) {
+        scrollTo(0, Math.round(ratio * max));
+    }
+}
+
 /** 从当前章纯文本拆分出朗读段落。 */
 function ttsLoadLines() {
     const text = extractChapterText();
@@ -545,6 +564,7 @@ function ttsLoadLines() {
 /** 朗读当前段落，结束后衔接下一段。 */
 function ttsSpeakCurrent() {
     if (Tts.index >= Tts.lines.length) { ttsFinish(); return; }
+    ttsFollowScroll();
     const utter = new SpeechSynthesisUtterance(Tts.lines[Tts.index]);
     utter.lang = 'zh-CN';
     utter.rate = Tts.rate;
@@ -567,6 +587,9 @@ function ttsFinish() {
     Tts.playing = false;
     Tts.paused = false;
     updateState('听读结束');
+    if (typeof window.sendTtsFinished === 'function') {
+        window.sendTtsFinished();
+    }
 }
 
 /** 开始或继续朗读。 */
@@ -599,6 +622,12 @@ function ttsStop() {
     Tts.paused = false;
     Tts.index = 0;
     if (ttsSupported()) window.speechSynthesis.cancel();
+}
+
+/** 停止并清空段落缓存，供翻章后续读时重新加载新章正文。 */
+function ttsReload() {
+    ttsStop();
+    Tts.lines = [];
 }
 
 /** 播放/暂停切换，供工具栏按钮调用。 */

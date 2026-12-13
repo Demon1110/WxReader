@@ -29,6 +29,9 @@ fn bridge_shim() -> String {
   window.sendChapterText = function (text) {
     send({ cmd: "chapter_text", text: String(text == null ? "" : text) });
   };
+  window.sendTtsFinished = function () {
+    send({ cmd: "tts_finished" });
+  };
   // 上报窗口级快捷键（F1-F12、=、-、Alt+Q 等），由 Rust 侧映射为动作。
   document.addEventListener("keydown", function (e) {
     var key = e.keyCode || e.which || 0;
@@ -102,19 +105,24 @@ impl ReaderView {
         self.eval(&format!("doScroll({speed});"));
     }
 
-    /// 翻到下一章（原 `nextChapter`）。
-    pub fn next_chapter(&self) {
-        self.eval("nextChapter();");
-    }
-
     /// 切换语音听读（播放/暂停）。
     pub fn listen(&self) {
         self.eval("ttsToggle();");
     }
 
+    /// 停止朗读并清空段落缓存，翻章后续读前调用。
+    pub fn reload_tts(&self) {
+        self.eval("ttsReload();");
+    }
+
     /// 导出笔记（原 `exportNotes`）。
     pub fn export_notes(&self) {
         self.eval("exportNotes();");
+    }
+
+    /// 设置听读语速（0.5–2.0）。
+    pub fn set_tts_rate(&self, rate: f64) {
+        self.eval(&format!("ttsSetRate({rate});"));
     }
 
     /// 切换主题（原 `changeTheme`，原版本已标注暂不可用）。

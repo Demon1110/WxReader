@@ -37,6 +37,8 @@ pub enum AppEvent {
     TimingTick,
     /// 读完通知接口测试结果。
     TestApiResult(bool),
+    /// 翻章线程结束（超时兜底，解除翻章锁定）。
+    FlipDone,
     /// 托盘点击：激活并聚焦主窗口。
     TrayActivate,
     /// 托盘右键菜单动作（菜单项标识）。
@@ -59,6 +61,10 @@ struct App {
     status_text: String,
     /// 是否处于语音听读会话中。
     listening: bool,
+    /// 本章读完、等待下一章正文就绪后续读。
+    pending_next: bool,
+    /// 正在翻章过程中，忽略重复的到底事件，避免并发连跳。
+    flipping: bool,
     /// 托盘图标句柄；持有以避免被 drop 后图标移除。
     _tray: Option<tray_icon::TrayIcon>,
 }
@@ -152,6 +158,8 @@ pub fn run() {
         dialog: None,
         status_text: String::new(),
         listening: false,
+        pending_next: false,
+        flipping: false,
         _tray: tray,
     };
 
@@ -199,6 +207,11 @@ impl App {
                     let _ = d.evaluate_script(&format!("App.setTestResult({ok});"));
                 }
             }
+            Event::UserEvent(AppEvent::FlipDone) => {
+                if !self.pending_next {
+                    self.flipping = false;
+                }
+            }
             Event::UserEvent(AppEvent::TrayActivate) => self.activate_window(),
             Event::UserEvent(AppEvent::TrayMenuAction(id)) => match id.as_str() {
                 crate::tray::MENU_HELP => self.dispatch(ActionKind::Help),
@@ -239,10 +252,12 @@ impl App {
             IpcMessage::Options {
                 speed,
                 step,
+                tts_rate,
                 notice_url,
             } => {
                 self.prefs.speed = Preferences::clamp_speed(speed);
                 self.prefs.step = Preferences::clamp_step(step);
+                self.prefs.tts_rate = Preferences::clamp_rate(tts_rate);
                 self.prefs.notice_url = notice_url;
                 let _ = self.prefs.save();
                 self.close_dialog();
@@ -268,6 +283,7 @@ impl App {
             }
             IpcMessage::CloseDialog => self.close_dialog(),
             IpcMessage::ChapterText { text } => self.save_captured_text(&text),
+            IpcMessage::TtsFinished => self.on_tts_finished(),
         }
     }
 
@@ -280,6 +296,8 @@ impl App {
             ActionKind::Home => self.reader.load_home(),
             ActionKind::Refresh => {
                 self.listening = false;
+                self.pending_next = false;
+                self.flipping = false;
                 self.reader.reload();
             }
             ActionKind::Pinned => {
@@ -305,6 +323,7 @@ impl App {
                 let payload = json!({
                     "speed": self.prefs.speed,
                     "step": self.prefs.step,
+                    "tts_rate": self.prefs.tts_rate,
                     "notice_url": self.prefs.notice_url,
                 });
                 self.open_dialog("options", Some(payload));
@@ -349,23 +368,56 @@ impl App {
         if !(self.reader.is_reading() && self.reader.is_ready()) {
             return;
         }
+        self.reader.set_tts_rate(self.prefs.tts_rate);
         self.reader.listen();
         self.listening = !self.listening;
+        // 进入听读会话时停止自动滚动，避免两套滚动互相干扰。
+        if self.listening {
+            self.prefs.scrollable = false;
+            let _ = self.prefs.save();
+        }
         self.refresh_shell();
     }
 
     /// 滚动到底部：若处于阅读页且已加载，则翻下一章。
     fn on_scroll_to_end(&mut self) {
-        if self.reader.is_reading() && self.reader.is_ready() {
-            self.reader.next_chapter();
-            self.listening = false;
-            self.refresh_shell();
+        if !self.reader.is_reading() || !self.reader.is_ready() {
+            return;
         }
+        if self.flipping || self.pending_next {
+            return;
+        }
+        self.next_chapter();
+    }
+
+    /// 通过 CDP 目录点击翻到下一章；JS 合成事件不被页面接受。
+    fn next_chapter(&mut self) {
+        self.listening = false;
+        self.flipping = true;
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            crate::cdp::send_next_chapter_key();
+            std::thread::sleep(Duration::from_secs(6));
+            let _ = proxy.send_event(AppEvent::FlipDone);
+        });
+        self.refresh_shell();
+    }
+
+    /// 本章朗读结束：若处于听读会话，则标记待续读并翻到下一章。
+    fn on_tts_finished(&mut self) {
+        if !self.listening {
+            return;
+        }
+        self.pending_next = true;
+        self.next_chapter();
     }
 
     /// 全书读完：停止自动阅读、提示音、请求通知接口。
     fn on_reading_finished(&mut self) {
         self.prefs.scrollable = false;
+        self.listening = false;
+        self.pending_next = false;
+        self.flipping = false;
         let _ = self.prefs.save();
         self.status_text = text().tips_reading_finished.to_string();
         self.refresh_shell();
@@ -461,6 +513,16 @@ impl App {
         let _ = std::fs::write(&path, text);
         let count = text.chars().filter(|c| !c.is_whitespace()).count();
         self.status_text = format!("已抓取正文 {} 字", count);
+        self.flipping = false;
+
+        // 逐章连读：下一章正文就绪后自动续读。
+        if self.pending_next && !text.is_empty() {
+            self.pending_next = false;
+            self.reader.reload_tts();
+            self.reader.set_tts_rate(self.prefs.tts_rate);
+            self.reader.listen();
+            self.listening = true;
+        }
         self.refresh_shell();
     }
 

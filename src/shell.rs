@@ -309,6 +309,8 @@ fn dialog_body(kind: &str, payload: &serde_json::Value) -> String {
   <input type="number" id="opt-speed" min="1" max="100" value="{speed}" title="{opt_speed_tip}"></div>
 <div class="row"><label>{opt_step}</label>
   <input type="number" id="opt-step" min="1" max="10" value="{step}" title="{opt_step_tip}"></div>
+<div class="row"><label>{opt_rate}</label>
+  <input type="number" id="opt-rate" min="0.5" max="2" step="0.1" value="{rate}" title="{opt_rate_tip}"></div>
 <div class="row"><label>{opt_notice}</label>
   <input type="text" id="opt-url" placeholder="{opt_placeholder}" value="{notice_url}">
   <button class="btn" id="opt-test">{opt_test}</button></div>
@@ -320,11 +322,17 @@ fn dialog_body(kind: &str, payload: &serde_json::Value) -> String {
             opt_speed_tip = t.options_tooltip_speed,
             opt_step = t.options_step,
             opt_step_tip = t.options_tooltip_step,
+            opt_rate = t.options_rate,
+            opt_rate_tip = t.options_tooltip_rate,
             opt_notice = t.options_finished_notice,
             opt_placeholder = t.options_finished_placeholder,
             opt_test = t.options_api_test,
             speed = payload.get("speed").and_then(|v| v.as_i64()).unwrap_or(1),
             step = payload.get("step").and_then(|v| v.as_i64()).unwrap_or(1),
+            rate = payload
+                .get("tts_rate")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(1.0),
             notice_url = esc(payload
                 .get("notice_url")
                 .and_then(|v| v.as_str())
@@ -456,7 +464,8 @@ pub fn build_dialog_html(kind: &str, payload: &serde_json::Value) -> String {
   if (optSave) optSave.onclick = function () {{
     var speed = parseInt(document.getElementById('opt-speed').value, 10) || 1;
     var step = parseInt(document.getElementById('opt-step').value, 10) || 1;
-    ipc({{ cmd: 'options', speed: speed, step: step, notice_url: document.getElementById('opt-url').value }});
+    var rate = parseFloat(document.getElementById('opt-rate').value) || 1.0;
+    ipc({{ cmd: 'options', speed: speed, step: step, tts_rate: rate, notice_url: document.getElementById('opt-url').value }});
   }};
   var tmSave = document.getElementById('tm-save');
   if (tmSave) tmSave.onclick = function () {{
