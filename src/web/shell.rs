@@ -196,13 +196,16 @@ pub fn build_toolbar_html() -> String {
   body {{ display: flex; overflow: hidden; user-select: none; }}
   #toolbar {{
     height: 100%; background: #ffffff; border-bottom: 1px solid #ececec;
+    min-width: 640px; max-width: 800px; width: 100%;
     display: flex; align-items: center; gap: 2px; padding: 0 6px;
+    box-sizing: border-box;
   }}
   body.toolbar-hidden #toolbar {{ display: none; }}
   .tb-btn {{
     border: none; background: transparent; border-radius: 6px; cursor: pointer;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    min-width: 52px; height: 44px; padding: 2px 4px; color: #333;
+    flex: 1 1 0; min-width: 0; height: 44px; padding: 2px 4px; color: #333;
+    white-space: nowrap;
   }}
   .tb-btn:hover {{ background: #f1f1f1; }}
   .tb-btn.active {{ background: #e8f3ff; color: #1677ff; }}
