@@ -11,6 +11,7 @@
 - 笔记导出：将阅读笔记保存为本地 Markdown 文件。
 - 对话框：帮助、关于、赞助（收款码）。
 - 系统托盘：左键激活主窗口，右键菜单「帮助 / 退出」。
+- 内置脚本运行时：兼容 Tampermonkey 元数据与 GM API，支持键值存储、样式注入、菜单命令、跨域请求与资源读取；「设置 → 脚本管理」面板提供脚本列表、启停开关与重载。
 - 配置持久化：窗口位置尺寸、最近访问页面、各项设置自动落盘到系统配置目录。
 
 ## 技术栈
@@ -102,16 +103,19 @@ src/
 ├── web/               # 界面与内嵌资源
 │   ├── assets.rs      # 编译期内嵌资源读取（图标/HTML/图片/脚本）
 │   ├── reader.rs      # 内容 WebView 封装、注入垫片与脚本
-│   └── shell.rs       # 工具栏条、状态栏条、按需弹窗页面 HTML/CSS/JS
+│   ├── shell.rs       # 工具栏条、状态栏条、按需弹窗页面 HTML/CSS/JS
+│   └── userscript/    # 内置油猴兼容脚本运行时（元数据/匹配/注册表/存储/装配/网络/资源）
 └── platform/          # 平台能力
     ├── cdp.rs         # CDP 调试连接与原生输入事件注入
     ├── http_api.rs    # 本地 HTTP 触发 API 服务与动作路由
     └── tray.rs        # 系统托盘与右键菜单
 
 config/default.yaml    # 全局配置模板（编译期内嵌兜底）
-resources/             # 图标、HTML、收款码、注入脚本等静态资源
+resources/             # 图标、HTML、收款码、注入脚本、示例用户脚本等静态资源
 docs/cdp.md           # CDP 调试规范与接口能力说明
 docs/api.md           # 本地 HTTP 触发 API 接口文档
+docs/userscript-runtime.md  # 脚本运行时改造方案与里程碑
+docs/userscript-dev.md      # 第三方用户脚本开发指南
 ```
 
 ## 架构说明

@@ -1,0 +1,174 @@
+# 第三方用户脚本开发指南
+
+本应用内置一套 Tampermonkey 兼容的脚本运行时：把 `.user.js` 脚本放入脚本目录，运行时按页面匹配规则自动装配注入，脚本通过垫片提供的 `GM` 对象访问存储、样式、菜单、网络与资源能力。
+
+## 1. 脚本放置与启用
+
+- **脚本目录**：`<数据目录>/scripts/`，Windows 下为 `%LOCALAPPDATA%\WxReader\scripts\`。
+- **文件命名**：以 `.user.js` 结尾（如 `demo-reading-helper.user.js`）。
+- **启用 / 停用**：打开「设置 → 脚本管理」面板，列表中每个脚本带启停开关；改动目录或新增脚本后点击「重载脚本」重新扫描。
+- **状态持久化**：启停状态写入 `scripts/registry.json`，重启应用后保持。
+- **裸脚本**：缺少 `UserScript` 元数据头的脚本默认不执行；可在配置 `userscript.allow_bare_js` 放开（安全保守，默认关）。
+
+随包示例见 `resources/userscript/demo-reading-helper.user.js`。
+
+## 2. 元数据头
+
+脚本顶部用 `// ==UserScript==` 与 `// ==/UserScript==` 包裹指令块。运行时识别以下指令：
+
+| 指令 | 说明 | 示例 |
+|---|---|---|
+| `@name` | 脚本展示名；缺失时退化为文件名 | `@name 阅读助手` |
+| `@namespace` | 命名空间，与名称共同构成稳定标识 | `@namespace wxreader/demo` |
+| `@version` | 版本号，写入 `GM_info.version` | `@version 0.1.0` |
+| `@description` | 功能描述 | `@description 自动高亮段落` |
+| `@match` | 标准 URL 匹配模式，可多条 | `@match https://weread.qq.com/web/reader/*` |
+| `@include` | glob 匹配模式，可多条 | `@include *://weread.qq.com/*` |
+| `@exclude` | 排除模式，优先级高于匹配 | `@exclude https://weread.qq.com/` |
+| `@grant` | 声明授权的 GM 方法（当前垫片不据此过滤，仅作记录） | `@grant GM_setValue` |
+| `@run-at` | 注入时机：`document-start` / `document-end` / `document-idle` | `@run-at document-end` |
+| `@icon` | 图标地址（预留） | `@icon https://example.com/icon.png` |
+| `@resource` | 内嵌资源：名称 + 地址（data URL / 本地路径 / 远程） | `@resource tip data:text/plain,hello` |
+| `@require` | 依赖脚本地址（远程下载默认关闭，未加载） | `@require https://example.com/lib.js` |
+| `@noframes` | 仅主框架执行，不注入 iframe（记录用） | `@noframes` |
+
+## 3. URL 匹配规则
+
+- `@exclude` 命中即排除；否则 `@match` 或 `@include` 任一命中即匹配。
+- 模式中 `*` 匹配任意字符序列，`?` 匹配单个字符，其余字符按大小写不敏感字面匹配。
+- 未命中当前页面的脚本不会被装配。
+
+## 4. 运行时机
+
+`@run-at` 决定脚本在页面生命周期的哪个阶段执行：
+
+| 取值 | 时机 |
+|---|---|
+| `document-start` | 尽早安装，适合拦截 / 包装原生 API |
+| `document-end` | `DOMContentLoaded` 之后（默认） |
+| `document-idle` | `load` 后空闲阶段 |
+
+> 注入时机与页面业务脚本的先后顺序在 WebView2 下需实测；拦截类脚本优先使用 `document-start`。
+
+## 5. GM API 清单
+
+垫片以形参 `GM`、`GM_info`、`unsafeWindow` 注入脚本正文，脚本平铺代码直接引用即可，无需自行包裹 IIFE 传参。
+
+### 5.1 存储
+
+| 方法 | 签名 | 说明 |
+|---|---|---|
+| `GM.getValue` | `(key: string, defaultValue?: any) => any` | 读取脚本分桶内的值，缺失返回默认值 |
+| `GM.setValue` | `(key: string, value: any) => void` | 写入键值并落盘 |
+| `GM.deleteValue` | `(key: string) => void` | 删除键并落盘 |
+| `GM.listValues` | `() => string[]` | 列出脚本全部键 |
+
+```js
+var count = Number(GM.getValue('visitCount', 0)) + 1;
+GM.setValue('visitCount', count);
+```
+
+### 5.2 样式与元素
+
+| 方法 | 签名 | 说明 |
+|---|---|---|
+| `GM.addStyle` | `(css: string) => HTMLStyleElement` | 向页面注入一段 `<style>` |
+| `GM.addElement` | `(tag: string, attrs?: object) => HTMLElement` | 创建带属性的页面元素（不自动挂载） |
+
+### 5.3 菜单命令
+
+| 方法 | 签名 | 说明 |
+|---|---|---|
+| `GM.registerMenuCommand` | `(text: string, fn: Function) => string` | 注册菜单命令，返回命令 ID |
+| `GM.unregisterMenuCommand` | `(id: string) => void` | 注销已注册命令 |
+
+注册的命令出现在「设置 → 脚本管理」面板，点击即在页面垫片中执行对应回调。
+
+```js
+var id = GM.registerMenuCommand('提示次数', function () {
+  unsafeWindow.alert('访问 ' + count + ' 次');
+});
+```
+
+### 5.4 信息
+
+`GM_info` 对象提供当前脚本元数据与宿主标识：
+
+```js
+{
+  name: string,        // 脚本名
+  namespace: string,   // 命名空间
+  version: string,     // 版本号
+  description: string,  // 描述
+  scriptHandler: 'WxReader',
+  scriptId: string    // 稳定标识
+}
+```
+
+### 5.5 剪贴板
+
+| 方法 | 签名 | 说明 |
+|---|---|---|
+| `GM.setClipboard` | `(text: string, info?: object) => void` | 请求写入系统剪贴板（宿主转发，系统剪贴板写入待补） |
+
+### 5.6 跨域请求
+
+| 方法 | 签名 | 说明 |
+|---|---|---|
+| `GM.GM_xmlhttpRequest` | `(details: object) => { abort: Function }` | 宿主代发跨域请求，返回带 `abort` 的句柄 |
+
+`details` 字段：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `method` | string | HTTP 方法，默认 `GET` |
+| `url` | string | 请求地址 |
+| `headers` | object | 自定义请求头 |
+| `data` | string \| null | 请求体 |
+| `timeout` | number | 超时毫秒，0 不设超时 |
+| `responseType` | string | 期望响应类型（`json` 等） |
+| `anonymous` | boolean | 是否匿名（不携带站点 Cookie） |
+| `onload` | `(resp: object) => void` | 成功回调 |
+| `onerror` | `(err: object) => void` | 失败回调 |
+
+响应对象含 `readyState / status / statusText / finalUrl / responseHeaders / response / responseText`。
+
+```js
+GM.GM_xmlhttpRequest({
+  method: 'GET',
+  url: 'https://example.com/api',
+  onload: function (resp) { console.log(resp.responseText); },
+  onerror: function (err) { console.error(err); }
+});
+```
+
+请求 `User-Agent` 由配置 `userscript.user_agent` 统一提供。
+
+### 5.7 资源
+
+| 方法 | 签名 | 说明 |
+|---|---|---|
+| `GM.getResourceURL` | `(name: string) => string` | 返回资源可引用地址（本地 / data URL 为 data URL，远程为原 URL） |
+| `GM.getResourceText` | `(name: string) => string` | 返回资源文本（二进制 / 远程为空） |
+
+```js
+var tip = GM.getResourceText('tipText');
+```
+
+## 6. 执行隔离与错误处理
+
+- 每个脚本以独立 IIFE 包装，顶层变量互不泄漏。
+- 脚本执行异常被垫片捕获并上报（状态栏提示 + 日志记录），不影响内置功能与其他脚本。
+- 脚本不能直接访问宿主文件系统、进程或内部配置。
+
+## 7. 当前限制与未支持项
+
+- 远程 `@require` / `@resource` 下载默认关闭，尚未实现来源校验与缓存。
+- 未支持 `GM_download`、`GM_notification`、Cookie 访问等方法。
+- 单页应用跳转后，已注入脚本不会自动重新装配。
+- 多脚本 `@require` 加载顺序与相互依赖仅按本地文件顺序处理。
+- 非 Windows 平台提示音预留未实现。
+
+## 8. 示例脚本解读
+
+`resources/userscript/demo-reading-helper.user.js` 依次演示：读取并累加访问次数、注入徽标样式、读取内嵌资源文本、注册菜单命令，以及跨域请求的调用形式。可复制到脚本目录后在「脚本管理」面板重载验证。
