@@ -264,6 +264,7 @@ impl App {
                 });
             }
             IpcMessage::CloseDialog => self.close_dialog(),
+            IpcMessage::ChapterText { text } => self.save_captured_text(&text),
         }
     }
 
@@ -431,6 +432,17 @@ impl App {
         if let Some(path) = dialog.save_file() {
             let _ = std::fs::write(path, content);
         }
+    }
+
+    /// 保存抓取到的当前章正文到调试文件，并在状态栏提示字数（原型）。
+    fn save_captured_text(&mut self, text: &str) {
+        let dir = Preferences::config_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("captured_chapter.txt");
+        let _ = std::fs::write(&path, text);
+        let count = text.chars().filter(|c| !c.is_whitespace()).count();
+        self.status_text = format!("已抓取正文 {} 字", count);
+        self.refresh_shell();
     }
 
     /// 按窗口尺寸重新排布各子 WebView。

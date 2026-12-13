@@ -237,6 +237,7 @@ function watchScroll() {
 function nextChapter() {
     if (isPageLoading()) return;
 
+    resetCapturedText();
     let element = document.querySelector('.readerFooter_button');
     if (element) {
         // 下一章: 按下向右按键（按键码39）
@@ -287,7 +288,79 @@ function doScroll(offset_y = 0) {
     updateState(`自动阅读中...`);
 }
 
+// --------------------------- 正文抓取（Canvas 绘制拦截原型） ---------------------------
+
+const Capture = {
+    installed: false,
+    entries: [],
+    seen: new Set()
+};
+
+/** 记录一次上屏文字及其基线坐标。 */
+function captureTextEntry(text, x, y) {
+    if (text == null) return;
+    const t = String(text);
+    if (t.trim() === '') return;
+    const key = Math.round(x * 10) + '|' + Math.round(y * 10) + '|' + t;
+    if (Capture.seen.has(key)) return;
+    Capture.seen.add(key);
+    Capture.entries.push({ t, x, y });
+}
+
+/** 包裹 2D 上下文的文字绘制方法，在文字上屏前截获明文。 */
+function installCanvasCapture() {
+    if (Capture.installed) return;
+    Capture.installed = true;
+    const proto = CanvasRenderingContext2D.prototype;
+    const origFillText = proto.fillText;
+    const origStrokeText = proto.strokeText;
+    proto.fillText = function (text, x, y) {
+        captureTextEntry(text, x, y);
+        return origFillText.apply(this, arguments);
+    };
+    proto.strokeText = function (text, x, y) {
+        captureTextEntry(text, x, y);
+        return origStrokeText.apply(this, arguments);
+    };
+}
+
+/** 按基线坐标把捕获条目聚合成行，返回纯文本。 */
+function assembleCapturedText() {
+    if (Capture.entries.length === 0) return '';
+    const sorted = Capture.entries.slice().sort((a, b) => a.y - b.y || a.x - b.x);
+    const rows = [];
+    let current = null;
+    for (const entry of sorted) {
+        if (!current || Math.abs(entry.y - current.y0) > 10) {
+            current = { y0: entry.y, items: [entry] };
+            rows.push(current);
+        } else {
+            current.items.push(entry);
+        }
+    }
+    return rows
+        .map(row => row.items.sort((a, b) => a.x - b.x).map(item => item.t).join(''))
+        .join('\n');
+}
+
+/** 清空已捕获条目（翻章后调用，避免跨章串文）。 */
+function resetCapturedText() {
+    Capture.entries = [];
+    Capture.seen = new Set();
+}
+
+/** 触发一次正文抓取并回传 Rust。 */
+function captureChapterText() {
+    const text = assembleCapturedText();
+    if (typeof window.sendChapterText === 'function') {
+        window.sendChapterText(text);
+    }
+    const count = text.replace(/\s/g, '').length;
+    updateState(`已抓取正文 ${count} 字`);
+}
+
 window.onload = function () {
+    installCanvasCapture();
     watchScroll();
     watchSelection();
 }

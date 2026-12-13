@@ -65,6 +65,8 @@ pub enum IpcMessage {
     TestApi { url: String },
     /// 关闭模态弹窗。
     CloseDialog,
+    /// 抓取到的当前章正文（Canvas 拦截原型）。
+    ChapterText { text: String },
 }
 
 /// 解析 IPC 文本消息。
