@@ -85,6 +85,10 @@ Windows 为主目标平台，代码结构预留跨平台能力；非 Windows 下
 
 章节接口拦截并解码出的当前章正文，调试落盘文件，同样位于运行时数据目录。
 
+### WebView2 用户数据 `webview/`
+
+浏览器 Cookie、Local Storage、IndexedDB、缓存等由 WebView2 持久化到数据目录下 `webview/EBWebView/`；多个 WebView 共享同一上下文与数据目录。数据目录与 exe 位置解耦，切换 debug/release 或移动 exe 后登录态不再跟随丢失。Cookie 受 WebView2 DPAPI 加密保护，不做文件层跨目录迁移；首次在固定目录启动后需重新登录一次，之后持久记住。
+
 ## 目录结构
 
 ```
