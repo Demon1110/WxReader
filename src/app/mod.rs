@@ -12,6 +12,7 @@ use tao::event::{Event, WindowEvent};
 use tao::event_loop::{EventLoopBuilder, EventLoopProxy};
 use tao::window::{Window, WindowBuilder};
 use wry::{PageLoadEvent, Rect, WebView, WebViewBuilder, WebContext};
+use wry::WebViewBuilderExtWindows;
 
 use crate::core::bridge::{self, ActionKind, IpcMessage};
 use serde_json::Value;
@@ -169,6 +170,9 @@ pub fn run(settings: AppConfig) {
         .with_url(start_url)
         .with_initialization_script(init_script)
         .with_ipc_handler(ipc_proxy(reader_proxy))
+        // 禁用浏览器专属加速键（F12 开发者工具、F5/Ctrl+R 刷新等），
+        // 避免与应用自身快捷键冲突；刷新/选项等动作由 Rust 侧分发。
+        .with_browser_accelerator_keys(false)
         .with_on_page_load_handler(move |event, url| {
             let _ = load_proxy.send_event(AppEvent::PageLoad(event, url));
         })

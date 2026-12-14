@@ -60,6 +60,16 @@ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<port>
 在浏览器或任意 WebSocket 客户端访问 `/json/list` 即可手动核对目标与调试地址。
 [http://127.0.0.1:9223/json/list](http://127.0.0.1:9223/json/list)
 
+### 3.4 浏览器加速键禁用
+
+内容页 WebView 通过 `with_browser_accelerator_keys(false)`（底层
+`SetAreBrowserAcceleratorKeysEnabled(false)`）禁用浏览器专属加速键，包括 F12 开发者工具、
+F5 / Ctrl+R 刷新、Ctrl+F 查找等，避免与应用自身快捷键冲突。
+
+- `F12`：由 Rust 侧映射为选项设置弹窗，不再唤起原生 DevTools。
+- `Shift+F12`：调用 `open_devtools()` 唤起 DevTools 调试面板。
+- 刷新、主题、自动阅读等其余动作均由 Rust 事件循环分发，不依赖浏览器加速键。
+
 ## 4. 目标发现（Target Discovery）
 
 ### 4.1 目标结构

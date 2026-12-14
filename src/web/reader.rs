@@ -30,6 +30,9 @@ fn bridge_shim() -> String {
   // 上报窗口级快捷键（F1-F12、=、-、Alt+Q 等），由 Rust 侧映射为动作。
   document.addEventListener("keydown", function (e) {
     var key = e.keyCode || e.which || 0;
+    // 应用接管的功能键：阻止浏览器默认行为，避免与原生快捷键冲突。
+    var handled = (key >= 112 && key <= 123) || key === 187 || key === 189 || (key === 81 && e.altKey);
+    if (handled) { e.preventDefault(); }
     send({ cmd: "shortcut", key: key, shift: e.shiftKey });
   });
 })();
