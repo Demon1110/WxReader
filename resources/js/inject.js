@@ -525,6 +525,298 @@ function captureChapterText() {
     updateState(`已抓取正文 ${count} 字`);
 }
 
+// --------------------------- 书籍导出（全书 EPUB） ---------------------------
+
+/** 纯 JS MD5，返回十六进制小写串，供内部 id 编码使用。 */
+function md5Hex(input) {
+    function toBytes(str) {
+        const utf8 = unescape(encodeURIComponent(str));
+        const bytes = [];
+        for (let i = 0; i < utf8.length; i++) bytes.push(utf8.charCodeAt(i));
+        return bytes;
+    }
+    function rotl(n, x) { return (x << n) | (x >>> (32 - n)); }
+    const msg = toBytes(String(input));
+    const bitLen = msg.length * 8;
+    msg.push(0x80);
+    while (msg.length % 64 !== 56) msg.push(0);
+    // 追加 64 位长度（低 32 位 + 高 32 位），本处文本长度不超过 2^32，高字为 0
+    const low = bitLen >>> 0;
+    msg.push(low & 0xff, (low >>> 8) & 0xff, (low >>> 16) & 0xff, (low >>> 24) & 0xff);
+    msg.push(0, 0, 0, 0);
+
+    let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+    const K = [
+        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
+        0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
+        0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+        0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
+        0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
+        0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+        0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
+        0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391
+    ];
+    const S = [
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+        5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+        4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+        6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
+    ];
+
+    function blockIndex(i, g) {
+        if (g < 16) return g;
+        if (g < 32) return (5 * g + 1) % 16;
+        if (g < 48) return (3 * g + 5) % 16;
+        return (7 * g) % 16;
+    }
+
+    for (let off = 0; off < msg.length; off += 64) {
+        const M = [];
+        for (let i = 0; i < 16; i++) {
+            M[i] = (msg[off + i * 4]) | (msg[off + i * 4 + 1] << 8) |
+                (msg[off + i * 4 + 2] << 16) | (msg[off + i * 4 + 3] << 24);
+        }
+        let A = a0, B = b0, C = c0, D = d0;
+        for (let g = 0; g < 64; g++) {
+            let F, gidx;
+            if (g < 16) {
+                F = (B & C) | (~B & D); gidx = g;
+            } else if (g < 32) {
+                F = (D & B) | (~D & C); gidx = (5 * g + 1) % 16;
+            } else if (g < 48) {
+                F = B ^ C ^ D; gidx = (3 * g + 5) % 16;
+            } else {
+                F = C ^ (B | ~D); gidx = (7 * g) % 16;
+            }
+            F = (F + A + K[g] + M[gidx]) | 0;
+            A = D; D = C; C = B;
+            B = (B + rotl(S[g], F)) | 0;
+        }
+        a0 = (a0 + A) | 0; b0 = (b0 + B) | 0; c0 = (c0 + C) | 0; d0 = (d0 + D) | 0;
+    }
+    function hex(n) {
+        let out = '';
+        for (let i = 0; i < 4; i++) {
+            out += ((n >>> (i * 8)) & 0xff).toString(16).padStart(2, '0');
+        }
+        return out;
+    }
+    return hex(a0) + hex(b0) + hex(c0) + hex(d0);
+}
+
+/**
+ * 数字 / 字符串 id → 内部哈希（b / c）。算法移植自 headless idcode.js，
+ * 已用书架 bookId 与章节 chapterUid 样本校验一致。
+ */
+function encodeId(id) {
+    const md5 = md5Hex(String(id));
+    let strSub = md5.slice(0, 3);
+
+    let parts;
+    if (/^\d*$/.test(String(id))) {
+        const slices = [];
+        const raw = String(id);
+        for (let a = 0; a < raw.length; a += 9) {
+            const chunk = raw.slice(a, Math.min(a + 9, raw.length));
+            slices.push(parseInt(chunk, 10).toString(16));
+        }
+        parts = ['3', slices];
+    } else {
+        let hex = '';
+        for (let i = 0; i < String(id).length; i += 1) {
+            hex += String(id).charCodeAt(i).toString(16);
+        }
+        parts = ['4', [hex]];
+    }
+
+    strSub += parts[0];
+    strSub += '2' + md5.slice(md5.length - 2);
+
+    const chunks = parts[1];
+    for (let j = 0; j < chunks.length; j += 1) {
+        let len = chunks[j].length.toString(16);
+        if (len.length === 1) len = '0' + len;
+        strSub += len + chunks[j];
+        if (j < chunks.length - 1) strSub += 'g';
+    }
+
+    if (strSub.length < 20) strSub += md5.slice(0, 20 - strSub.length);
+    strSub += md5Hex(strSub).slice(0, 3);
+    return strSub;
+}
+
+/** 内部哈希 → 数字 id（尽力解码；非数字类型返回空串）。 */
+function decodeId(encoded) {
+    const s = String(encoded || '');
+    const type = s[3];
+    if (type !== '3') return { type: type, id: '' };
+    let pos = 7;
+    const end = s.length - 3;
+    const slices = [];
+    while (pos < end) {
+        const len = parseInt(s.slice(pos, pos + 2), 16);
+        const chunk = s.slice(pos + 2, pos + 2 + len);
+        slices.push(parseInt(chunk, 16).toString(10));
+        pos += 2 + len;
+        if (s[pos] === 'g') pos += 1;
+    }
+    return { type: type, id: slices.join('') };
+}
+
+/** 前端内置哈希（非 md5/sha），返回十六进制小写串。 */
+function getHash(str) {
+    let h1 = 0x15051505;
+    let h2 = h1;
+    const len = str.length;
+    for (let i = len - 1; i > 0; i -= 2) {
+        h1 = 0x7fffffff & (h1 ^ (str.charCodeAt(i) << ((len - i) % 30)));
+        h2 = 0x7fffffff & (h2 ^ (str.charCodeAt(i - 1) << (i % 30)));
+    }
+    return (h1 + h2).toString(16).toLowerCase();
+}
+
+/** 对象按键排序序列化为 `k=encodeURIComponent(v)&...`。 */
+function formatSortedQuery(obj) {
+    return Object.keys(obj).sort().map(function (k) {
+        return k + '=' + encodeURIComponent(obj[k]);
+    }).join('&');
+}
+
+/**
+ * 解析阅读页 URL 中的书籍内部哈希。
+ * URL 尾段 = 书籍内部哈希 + 章节内部哈希直接拼接；单片数字 id 的编码结果固定 24 位，
+ * 这里只取前段用于反解数字 bookId。
+ */
+function readerBookHash() {
+    const m = location.pathname.match(/\/web\/reader\/([a-z0-9]+)/);
+    return m ? m[1].slice(0, 24) : '';
+}
+
+/** 读取前端 SSR 注入的书籍元信息（书名/作者/封面/格式）。 */
+function initialBookInfo() {
+    const st = window.__INITIAL_STATE__;
+    return (st && st.reader && st.reader.bookInfo) || {};
+}
+
+/** 同源 POST JSON，返回解析结果；不抛异常，失败交由上层判断。 */
+async function apiPost(path, payload) {
+    const resp = await fetch(path, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    const text = await resp.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch (e) { json = null; }
+    return { status: resp.status, json: json, text: text };
+}
+
+/** 拉取章节清单（publicchapterInfos → data[0].updated[]）。 */
+async function fetchOutline(bookId) {
+    const { json } = await apiPost('/web/book/publicchapterInfos', { bookIds: [bookId] });
+    const arr = (json && json.data && json.data[0] && json.data[0].updated) || [];
+    return arr.map(function (c) {
+        return {
+            chapterUid: String(c.chapterUid),
+            chapterIdx: c.chapterIdx,
+            title: c.title || ('第' + c.chapterIdx + '章'),
+            level: c.level || 1,
+            wordCount: c.wordCount || 0
+        };
+    });
+}
+
+/** 主动拉取并解码单章正文；复用现有分片解码函数。 */
+async function fetchChapterContent(book, chapter) {
+    const bookId = String(book.bookId);
+    const uid = String(chapter.chapterUid);
+    const format = book.format === 'txt' ? 'txt' : 'epub';
+    const b = encodeId(bookId);
+    const c = encodeId(uid);
+    const ct = Math.floor(Date.now() / 1000);
+    const payload = {
+        b: b,
+        c: c,
+        r: Math.floor(Math.random() * 1e8),
+        st: 0,
+        ct: ct,
+        ps: encodeId(String(ct - 1)),
+        pc: encodeId(String(ct)),
+        sc: 0
+    };
+    payload.s = getHash(formatSortedQuery(payload));
+
+    const shards = format === 'txt' ? ['t_0', 't_1'] : ['e_0', 'e_1', 'e_3'];
+    const bodies = [];
+    for (const sh of shards) {
+        const { text } = await apiPost('/web/book/chapter/' + sh, payload);
+        bodies.push(text || '');
+    }
+    const decoded = decodeShards(bodies);
+    const text = xhtmlToText(decoded) || decoded.trim();
+    return text;
+}
+
+/**
+ * 编排全书导出：解析书籍 → 章节清单 → 逐章正文，
+ * 组装为 JSON 经 `sendEpubBook` 回传 Rust 组包 EPUB。
+ */
+async function exportBookEpub() {
+    if (!isReaderPage()) {
+        updateState('当前在首页，暂无可下载的书籍');
+        return;
+    }
+    const info = initialBookInfo();
+    const hash = readerBookHash();
+    const decoded = decodeId(hash);
+    const bookId = decoded.id;
+    if (!bookId) {
+        updateState('未能识别当前书籍');
+        return;
+    }
+
+    updateState('正在获取章节目录…');
+    let chapters;
+    try {
+        chapters = await fetchOutline(bookId);
+    } catch (e) {
+        updateState('获取章节目录失败');
+        return;
+    }
+    if (!chapters.length) {
+        updateState('未获取到章节目录');
+        return;
+    }
+
+    const book = {
+        bookId: bookId,
+        format: info.format || 'epub',
+        title: info.title || '未命名书籍',
+        author: info.author || ''
+    };
+    const out = [];
+    for (let i = 0; i < chapters.length; i++) {
+        const ch = chapters[i];
+        updateState('正在抓取章节 ' + (i + 1) + '/' + chapters.length + '：' + ch.title);
+        let text = '';
+        try { text = await fetchChapterContent(book, ch); } catch (e) { text = ''; }
+        out.push({ title: ch.title, text: text });
+        // 让出事件循环，避免长时阻塞页面
+        await new Promise(function (r) { setTimeout(r, 30); });
+    }
+
+    if (typeof window.sendEpubBook === 'function') {
+        window.sendEpubBook(JSON.stringify({
+            title: book.title,
+            author: book.author,
+            cover: info.cover || '',
+            chapters: out
+        }));
+    }
+    updateState('全书导出完成');
+}
+
 // --------------------------- TTS 听读（内置 SpeechSynthesis） ---------------------------
 
 const Tts = {

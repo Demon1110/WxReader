@@ -7,7 +7,7 @@ use tao::window::Fullscreen;
 use wry::WebViewBuilder;
 
 use crate::app::{ipc_proxy, App, AppEvent};
-use crate::core::bridge::{ActionKind, SettingsPayload};
+use crate::core::bridge::{ActionKind, EpubBookPayload, SettingsPayload};
 use crate::core::config::Preferences;
 use crate::core::i18n::text;
 use crate::core::notify;
@@ -98,7 +98,7 @@ impl App {
                 self.open_dialog("settings", Some(payload));
             }
             ActionKind::DevTools => self.reader.open_devtools(),
-            ActionKind::Download => self.download_chapter(),
+            ActionKind::Download => self.export_book_epub(),
             ActionKind::Quit => self.quit(),
         }
     }
@@ -259,8 +259,8 @@ impl App {
         }
     }
 
-    /// 下载当前章节正文到本地；首页仅在状态栏提示，不触发抓取。
-    pub(crate) fn download_chapter(&mut self) {
+    /// 触发全书 EPUB 导出：阅读页通知注入脚本抓取目录与逐章正文，回传后组包落盘。
+    pub(crate) fn export_book_epub(&mut self) {
         if !self.reader.is_reading() {
             self.status_text = text().tips_download_home.to_string();
             self.refresh_shell();
@@ -271,25 +271,37 @@ impl App {
             self.refresh_shell();
             return;
         }
-        self.pending_download = true;
-        self.reader.eval("captureChapterText();");
+        self.reader.eval("exportBookEpub();");
     }
 
-    /// 把页面回传的章节正文经保存对话框写入本地文件。
-    pub(crate) fn download_chapter_text(&mut self, content: &str) {
-        if content.trim().is_empty() {
+    /// 接收页面回传的全书载荷，组装 EPUB 并经保存对话框落盘。
+    pub(crate) fn receive_epub_book(&mut self, json: &str) {
+        let payload: EpubBookPayload = match serde_json::from_str(json) {
+            Ok(p) => p,
+            Err(e) => {
+                crate::core::log::error(&format!("EPUB 载荷解析失败: {e}"));
+                self.status_text = "导出数据解析失败".to_string();
+                self.refresh_shell();
+                return;
+            }
+        };
+        if payload.chapters.is_empty() {
             self.status_text = text().tips_download_empty.to_string();
             self.refresh_shell();
             return;
         }
-        let count = content.chars().filter(|c| !c.is_whitespace()).count();
+
+        let epub = crate::core::epub::build_epub(&payload);
+        let default_name = format!("{}.epub", sanitize_filename(&payload.title));
         let dialog = rfd::FileDialog::new()
-            .set_title(text().tips_download_done)
-            .set_file_name("章节正文.txt")
-            .add_filter("文本", &["txt"]);
+            .set_title(text().tips_epub_done)
+            .set_file_name(&default_name)
+            .add_filter("EPUB", &["epub"]);
         if let Some(path) = dialog.save_file() {
-            let _ = std::fs::write(&path, content);
-            self.status_text = format!("{}（{} 字）", text().tips_download_done, count);
+            let _ = std::fs::write(&path, &epub);
+            let count = payload.chapters.len();
+            self.status_text = format!("{}（{} 章）", text().tips_epub_done, count);
+            crate::core::log::info(&format!("EPUB 已导出: {}（{count} 章，{} 字节）", path.display(), epub.len()));
         } else {
             self.status_text = "已取消保存".to_string();
         }
@@ -554,4 +566,18 @@ fn normalize_i32_range([a, b]: [i32; 2]) -> [i32; 2] {
 /// 保证浮点区间 `min <= max`，颠倒时交换两端。
 fn normalize_f64_range([a, b]: [f64; 2]) -> [f64; 2] {
     if a <= b { [a, b] } else { [b, a] }
+}
+
+/// 清洗文件名中的非法字符与空白，避免落盘路径异常。
+fn sanitize_filename(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| match c {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches(|c: char| c == '.' || c == ' ');
+    if trimmed.is_empty() { "未命名书籍".to_string() } else { trimmed.to_string() }
 }

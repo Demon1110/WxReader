@@ -24,6 +24,9 @@ fn bridge_shim() -> String {
   window.sendChapterText = function (text) {
     send({ cmd: "chapter_text", text: String(text == null ? "" : text) });
   };
+  window.sendEpubBook = function (json) {
+    send({ cmd: "epub_book", json: String(json == null ? "" : json) });
+  };
   window.sendTtsFinished = function () {
     send({ cmd: "tts_finished" });
   };

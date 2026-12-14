@@ -98,7 +98,7 @@ impl ActionKind {
             ActionKind::SpeedUp => "提高滚动速度",
             ActionKind::Timing => "打开定时设置弹窗",
             ActionKind::DevTools => "打开 DevTools 调试面板",
-            ActionKind::Download => "下载当前章节正文到本地",
+            ActionKind::Download => "导出全书为 EPUB 文档",
             ActionKind::Quit => "退出应用",
         }
     }
@@ -208,6 +208,8 @@ pub enum IpcMessage {
     CloseDialog,
     /// 抓取到的当前章正文（Canvas 拦截原型）。
     ChapterText { text: String },
+    /// 全书导出：书籍元信息 + 章节正文（JSON 字符串，二次解析为 [`EpubBookPayload`]）。
+    EpubBook { json: String },
     /// 当前章朗读结束（用于逐章连读自动翻章）。
     TtsFinished,
     /// 设置面板提交（偏好 + 高级配置）。
@@ -293,6 +295,30 @@ pub enum IpcMessage {
 /// 解析 IPC 文本消息。
 pub fn parse(raw: &str) -> Option<IpcMessage> {
     serde_json::from_str::<IpcMessage>(raw.trim()).ok()
+}
+
+/// 全书导出回传的单章。
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct EpubChapter {
+    /// 章节标题。
+    pub title: String,
+    /// 章节正文纯文本。
+    pub text: String,
+}
+
+/// 全书导出回传的书籍载荷（页面组装后经 IPC 传递）。
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct EpubBookPayload {
+    /// 书名。
+    pub title: String,
+    /// 作者。
+    #[serde(default)]
+    pub author: String,
+    /// 封面图地址（暂不下载，仅记录）。
+    #[serde(default)]
+    pub cover: String,
+    /// 章节列表（按阅读顺序）。
+    pub chapters: Vec<EpubChapter>,
 }
 
 /// 将 Windows 虚拟键码映射为动作，对齐原 `CefModel.ShortCut`。

@@ -4,6 +4,7 @@
 
 pub mod bridge;
 pub mod config;
+pub mod epub;
 pub mod i18n;
 pub mod log;
 pub mod notify;
