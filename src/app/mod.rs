@@ -11,7 +11,7 @@ use std::time::Duration;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{EventLoopBuilder, EventLoopProxy};
 use tao::window::{Window, WindowBuilder};
-use wry::{PageLoadEvent, Rect, WebView, WebViewBuilder};
+use wry::{PageLoadEvent, Rect, WebView, WebViewBuilder, WebContext};
 
 use crate::core::bridge::{self, ActionKind, IpcMessage};
 use serde_json::Value;
@@ -68,6 +68,8 @@ struct App {
     reader: ReaderView,
     /// 模态弹窗 WebView：按需创建，关闭即销毁。
     dialog: Option<WebView>,
+    /// 共享 WebView 上下文：固定用户数据目录，多个 WebView 复用同一 Cookie / 缓存。
+    web_context: WebContext,
     status_text: String,
     /// 是否处于语音听读会话中。
     listening: bool,
@@ -145,6 +147,11 @@ pub fn run(settings: AppConfig) {
         prefs.latest_url.clone()
     };
 
+    // 固定 WebView2 用户数据目录到数据目录，保证登录态 / Cookie 跨 exe 位置与
+    // debug/release 切换持久化；多个 WebView 共享同一上下文与数据目录。
+    let webview_dir = AppConfig::config_dir().join("webview");
+    let mut web_context = WebContext::new(Some(webview_dir));
+
     // 第三方用户脚本注册表与键值存储；装配匹配当前页面的脚本。
     let scripts = ScriptRegistry::load(&settings);
     crate::core::log::info(&format!("加载用户脚本 {} 个", scripts.iter().count()));
@@ -158,7 +165,7 @@ pub fn run(settings: AppConfig) {
 
     let reader_proxy = proxy.clone();
     let load_proxy = proxy.clone();
-    let reader_webview = WebViewBuilder::new()
+    let reader_webview = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_url(start_url)
         .with_initialization_script(init_script)
         .with_ipc_handler(ipc_proxy(reader_proxy))
@@ -170,7 +177,7 @@ pub fn run(settings: AppConfig) {
 
     // 工具栏条（后创建，位于上层，仅占顶部矩形）。
     let toolbar_html = shell::build_toolbar_html();
-    let toolbar = WebViewBuilder::new()
+    let toolbar = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_html(toolbar_html)
         .with_ipc_handler(ipc_proxy(proxy.clone()))
         .build_as_child(&window)
@@ -178,7 +185,7 @@ pub fn run(settings: AppConfig) {
 
     // 状态栏条（位于上层，仅占底部矩形）。
     let statusbar_html = shell::build_statusbar_html(&prefs);
-    let statusbar = WebViewBuilder::new()
+    let statusbar = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_html(statusbar_html)
         .with_ipc_handler(ipc_proxy(proxy.clone()))
         .build_as_child(&window)
@@ -200,6 +207,7 @@ pub fn run(settings: AppConfig) {
         statusbar,
         reader: ReaderView::new(reader_webview, book_prefix),
         dialog: None,
+        web_context,
         status_text: String::new(),
         listening: false,
         pending_next: false,

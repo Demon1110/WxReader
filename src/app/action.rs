@@ -231,7 +231,7 @@ impl App {
         let payload = payload.unwrap_or(json!({}));
         let html = shell::build_dialog_html(kind, &payload);
         let proxy = self.proxy.clone();
-        let wv = WebViewBuilder::new()
+        let wv = WebViewBuilder::new_with_web_context(&mut self.web_context)
             .with_html(html)
             .with_ipc_handler(ipc_proxy(proxy))
             .build_as_child(&self.window)

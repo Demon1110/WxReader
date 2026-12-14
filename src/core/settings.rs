@@ -415,6 +415,47 @@ impl AppConfig {
         let _ = fs::rename(&legacy, &backup);
     }
 
+    /// 把旧版扁平布局的 WebView2 用户数据（Cookie / 本地存储 / 缓存等）一次性迁移到
+    /// 固定数据目录 `webview/EBWebView`。新库已有数据则不覆盖；须在创建 WebView2 前调用。
+    pub fn migrate_webview_data() {
+        let base = Self::config_dir();
+        let webview_root = base.join("webview");
+        let new_root = webview_root.join("EBWebView");
+        // 以标记文件判断是否已迁移；空库的 Cookies 已存在但无数据，不能作为跳过依据。
+        let marker = webview_root.join(".data-migrated");
+        if marker.exists() {
+            return;
+        }
+        let _ = fs::create_dir_all(&new_root);
+        // 旧扁平布局条目：旧根目录项 -> 新 EBWebView 下相对路径。
+        // 注意：Cookie 受 WebView2 DPAPI 加密保护，跨目录复制后解密失败的条目会被
+        // 运行时清理，因此不在文件层迁移；登录态在新目录重新登录一次后持久保留。
+        let mapping: &[(&str, &str)] = &[
+            ("Local Storage", "Default/Local Storage"),
+            ("IndexedDB", "Default/IndexedDB"),
+            ("Cache", "Default/Cache"),
+            ("GPUCache", "Default/GPUCache"),
+            ("blob_storage", "Default/blob_storage"),
+            ("databases", "Default/databases"),
+        ];
+        for (src_rel, dst_rel) in mapping {
+            let src = base.join(src_rel);
+            if !src.exists() {
+                continue;
+            }
+            let dst = new_root.join(dst_rel);
+            if src.is_dir() {
+                copy_dir_all(&src, &dst);
+            } else if !dst.exists() {
+                if let Some(parent) = dst.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                let _ = fs::copy(&src, &dst);
+            }
+        }
+        let _ = fs::write(marker, "1");
+    }
+
     /// 加载全局配置；缺失或损坏时回退内置默认并落盘模板。
     pub fn load() -> Self {
         Self::migrate_legacy_config();

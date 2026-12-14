@@ -15,6 +15,8 @@ pub fn main_entry() {
     core::log::info(&format!("WxReader 启动，日志文件 {}", log_path.display()));
     // 先读取全局 YAML 配置，作为窗口、节拍、CDP 与阅读参数的默认来源。
     let settings = core::settings::AppConfig::load();
+    // 在创建 WebView2 前，把旧版扁平布局的本地存储 / 缓存等非加密站点数据一次性迁入固定目录。
+    core::settings::AppConfig::migrate_webview_data();
     // 须在创建 WebView2 之前打开调试端口，供原生输入事件注入使用。
     platform::cdp::init(settings.cdp.clone());
     platform::cdp::enable_debug_port();
