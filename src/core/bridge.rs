@@ -314,7 +314,7 @@ pub struct EpubBookPayload {
     /// 作者。
     #[serde(default)]
     pub author: String,
-    /// 封面图地址（暂不下载，仅记录）。
+    /// 封面图地址（宿主侧下载后内嵌为独立封面页）。
     #[serde(default)]
     pub cover: String,
     /// 章节列表（按阅读顺序）。

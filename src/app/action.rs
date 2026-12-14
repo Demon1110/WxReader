@@ -291,7 +291,13 @@ impl App {
             return;
         }
 
-        let epub = crate::core::epub::build_epub(&payload);
+        let cover = fetch_cover_image(&payload.cover);
+        if cover.is_some() {
+            crate::core::log::info("EPUB 封面已获取并将内嵌");
+        } else if !payload.cover.is_empty() {
+            crate::core::log::warn("EPUB 封面下载失败，将不含封面");
+        }
+        let epub = crate::core::epub::build_epub(&payload, cover.as_ref());
         let default_name = format!("{}.epub", sanitize_filename(&payload.title));
         let dialog = rfd::FileDialog::new()
             .set_title(text().tips_epub_done)
@@ -566,6 +572,26 @@ fn normalize_i32_range([a, b]: [i32; 2]) -> [i32; 2] {
 /// 保证浮点区间 `min <= max`，颠倒时交换两端。
 fn normalize_f64_range([a, b]: [f64; 2]) -> [f64; 2] {
     if a <= b { [a, b] } else { [b, a] }
+}
+
+/// 下载封面图字节；失败返回 `None`，不阻断整书导出。
+fn fetch_cover_image(url: &str) -> Option<crate::core::epub::CoverImage> {
+    if url.trim().is_empty() {
+        return None;
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .ok()?;
+    let resp = client.get(url).send().ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let bytes = resp.bytes().ok()?.to_vec();
+    if bytes.is_empty() {
+        return None;
+    }
+    Some(crate::core::epub::CoverImage::from_bytes(bytes))
 }
 
 /// 清洗文件名中的非法字符与空白，避免落盘路径异常。

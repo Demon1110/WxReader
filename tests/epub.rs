@@ -23,7 +23,7 @@ fn sample_payload() -> EpubBookPayload {
 
 #[test]
 fn epub_zip_starts_with_mimetype() {
-    let bytes = build_epub(&sample_payload());
+    let bytes = build_epub(&sample_payload(), None);
 
     // ZIP 本地文件头签名 0x04034b50（小端：50 4b 03 04）。
     assert_eq!(&bytes[0..4], &[0x50, 0x4b, 0x03, 0x04]);
@@ -37,7 +37,7 @@ fn epub_zip_starts_with_mimetype() {
 
 #[test]
 fn epub_contains_manifest_toc_and_chapters() {
-    let bytes = build_epub(&sample_payload());
+    let bytes = build_epub(&sample_payload(), None);
     let text = String::from_utf8_lossy(&bytes);
 
     assert!(text.contains("META-INF/container.xml"));
@@ -54,7 +54,7 @@ fn epub_contains_manifest_toc_and_chapters() {
 
 #[test]
 fn epub_empty_chapter_has_placeholder() {
-    let bytes = build_epub(&sample_payload());
+    let bytes = build_epub(&sample_payload(), None);
     let text = String::from_utf8_lossy(&bytes);
     assert!(text.contains("本章内容未获取"));
     // 非空章节段落转为 <p>。
@@ -63,14 +63,14 @@ fn epub_empty_chapter_has_placeholder() {
 
 #[test]
 fn epub_eocd_present() {
-    let bytes = build_epub(&sample_payload());
+    let bytes = build_epub(&sample_payload(), None);
     // EOCD 签名 0x06054b50（小端：50 4b 05 06）。
     assert!(bytes.windows(4).any(|w| w == [0x50, 0x4b, 0x05, 0x06]));
 }
 
 #[test]
 fn epub_writable_as_zip_archive() {
-    let bytes = build_epub(&sample_payload());
+    let bytes = build_epub(&sample_payload(), None);
     let dir = std::env::temp_dir().join("wxreader-epub-sample");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

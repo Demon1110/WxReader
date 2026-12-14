@@ -6,6 +6,36 @@
 
 use crate::core::bridge::{EpubBookPayload, EpubChapter};
 
+/// 已下载到宿主的封面图字节，由调用方负责远程下载。
+#[derive(Debug, Clone, Default)]
+pub struct CoverImage {
+    /// 图片原始字节。
+    pub data: Vec<u8>,
+    /// 扩展名：`jpg` / `png` / `gif`。
+    pub ext: String,
+}
+
+impl CoverImage {
+    /// 按图片魔数推断扩展名；无法识别时回退 `jpg`。
+    pub fn from_bytes(data: Vec<u8>) -> Self {
+        let ext = match (data.first(), data.get(1)) {
+            (Some(0x89), Some(0x50)) => "png",
+            (Some(0x47), Some(0x49)) => "gif",
+            _ => "jpg",
+        };
+        Self { data, ext: ext.to_string() }
+    }
+
+    fn media_type(&self) -> &'static str {
+        match self.ext.as_str() {
+            "png" => "image/png",
+            "gif" => "image/gif",
+            _ => "image/jpeg",
+        }
+    }
+}
+
+
 /// XML / XHTML 文本转义。
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -50,9 +80,21 @@ fn container_xml() -> String {
         .to_string()
 }
 
-fn content_opf(payload: &EpubBookPayload) -> String {
-    let mut manifest = String::from("    <item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>\n");
+fn content_opf(payload: &EpubBookPayload, cover: Option<&CoverImage>) -> String {
+    let mut manifest = String::new();
     let mut spine = String::new();
+
+    if let Some(cover) = cover {
+        manifest.push_str(&format!(
+            "    <item id=\"cover\" href=\"Images/cover.{ext}\" media-type=\"{media}\"/>\n",
+            ext = cover.ext,
+            media = cover.media_type()
+        ));
+        manifest.push_str("    <item id=\"cover-page\" href=\"Text/cover.xhtml\" media-type=\"application/xhtml+xml\"/>\n");
+        spine.push_str("    <itemref idref=\"cover-page\"/>\n");
+    }
+
+    manifest.push_str("    <item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>\n");
     for (i, _) in payload.chapters.iter().enumerate() {
         let id = format!("ch{}", pad(i + 1));
         manifest.push_str(&format!(
@@ -62,6 +104,9 @@ fn content_opf(payload: &EpubBookPayload) -> String {
         spine.push_str(&format!("    <itemref idref=\"{id}\"/>\n"));
     }
 
+    let cover_meta = cover
+        .map(|_| "    <meta name=\"cover\" content=\"cover\"/>\n")
+        .unwrap_or_default();
     let uid = format!("wxreader-{}", simple_id(payload));
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -71,7 +116,7 @@ fn content_opf(payload: &EpubBookPayload) -> String {
     <dc:creator>{author}</dc:creator>
     <dc:language>zh</dc:language>
     <dc:identifier id="bookid">{uid}</dc:identifier>
-  </metadata>
+{cover_meta}  </metadata>
   <manifest>
 {manifest}  </manifest>
   <spine toc="ncx">
@@ -80,8 +125,27 @@ fn content_opf(payload: &EpubBookPayload) -> String {
         title = esc(&payload.title),
         author = esc(if payload.author.is_empty() { "未知作者" } else { &payload.author }),
         uid = esc(&uid),
+        cover_meta = cover_meta,
         manifest = manifest,
         spine = spine,
+    )
+}
+
+/// 独立封面页 XHTML，引用内嵌封面图。
+fn cover_xhtml(cover: &CoverImage) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="zh-CN">
+<head>
+  <title>封面</title>
+</head>
+<body>
+  <div style="text-align:center;margin:0;padding:0;">
+    <img src="../Images/cover.{ext}" alt="封面" style="max-width:100%;"/>
+  </div>
+</body>
+</html>"#,
+        ext = cover.ext
     )
 }
 
@@ -304,8 +368,8 @@ fn zip(entries: &[Entry]) -> Vec<u8> {
     out
 }
 
-/// 把全书载荷组装为 EPUB 字节。
-pub fn build_epub(payload: &EpubBookPayload) -> Vec<u8> {
+/// 把全书载荷组装为 EPUB 字节；`cover` 为可选内嵌封面。
+pub fn build_epub(payload: &EpubBookPayload, cover: Option<&CoverImage>) -> Vec<u8> {
     let mut entries = vec![
         Entry {
             name: "mimetype".to_string(),
@@ -317,13 +381,24 @@ pub fn build_epub(payload: &EpubBookPayload) -> Vec<u8> {
         },
         Entry {
             name: "OEBPS/content.opf".to_string(),
-            data: content_opf(payload).into_bytes(),
+            data: content_opf(payload, cover).into_bytes(),
         },
         Entry {
             name: "OEBPS/toc.ncx".to_string(),
             data: toc_ncx(payload).into_bytes(),
         },
     ];
+
+    if let Some(cover) = cover {
+        entries.push(Entry {
+            name: format!("OEBPS/Images/cover.{}", cover.ext),
+            data: cover.data.clone(),
+        });
+        entries.push(Entry {
+            name: "OEBPS/Text/cover.xhtml".to_string(),
+            data: cover_xhtml(cover).into_bytes(),
+        });
+    }
 
     for (i, ch) in payload.chapters.iter().enumerate() {
         entries.push(Entry {
@@ -354,8 +429,25 @@ mod tests {
             cover: String::new(),
             chapters: vec![EpubChapter { title: "c".into(), text: "x".into() }],
         };
-        let bytes = build_epub(&payload);
+        let bytes = build_epub(&payload, None);
         let name = &bytes[30..38];
         assert_eq!(name, b"mimetype");
+    }
+
+    #[test]
+    fn cover_entries_when_present() {
+        let payload = EpubBookPayload {
+            title: "t".into(),
+            author: "a".into(),
+            cover: String::new(),
+            chapters: vec![EpubChapter { title: "c".into(), text: "x".into() }],
+        };
+        let cover = CoverImage::from_bytes(vec![0x89, 0x50, 0x4e, 0x47, 0x00]);
+        let bytes = build_epub(&payload, Some(&cover));
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("Images/cover.png"));
+        assert!(text.contains("Text/cover.xhtml"));
+        assert!(text.contains("id=\"cover\""));
+        assert!(text.contains("name=\"cover\""));
     }
 }

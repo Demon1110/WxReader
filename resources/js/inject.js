@@ -478,6 +478,32 @@ function xhtmlToText(xhtml) {
     return out.join('\n\n');
 }
 
+/** 从解码 XHTML 提取正文段落与图片地址（封面图等）。 */
+function extractChapter(xhtml) {
+    const result = { text: '', images: [] };
+    if (!xhtml) return result;
+    let doc;
+    try {
+        doc = new DOMParser().parseFromString(xhtml, 'application/xhtml+xml');
+    } catch (e) {
+        return result;
+    }
+    doc.querySelectorAll('img').forEach(function (img) {
+        let src = img.getAttribute('src');
+        if (src) {
+            try { src = new URL(src, location.href).href; } catch (e) {}
+            result.images.push(src);
+        }
+    });
+    const out = [];
+    doc.querySelectorAll('h1, h2, h3, h4, p').forEach(function (el) {
+        const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (t) out.push(t);
+    });
+    result.text = out.join('\n\n');
+    return result;
+}
+
 /** 解码并抽取当前章纯文本。 */
 function extractChapterText() {
     return xhtmlToText(decodeChapterXhtml());
@@ -727,7 +753,7 @@ async function fetchOutline(bookId) {
     });
 }
 
-/** 主动拉取并解码单章正文；复用现有分片解码函数。 */
+/** 主动拉取并解码单章正文与图片；复用现有分片解码函数。 */
 async function fetchChapterContent(book, chapter) {
     const bookId = String(book.bookId);
     const uid = String(chapter.chapterUid);
@@ -754,8 +780,11 @@ async function fetchChapterContent(book, chapter) {
         bodies.push(text || '');
     }
     const decoded = decodeShards(bodies);
-    const text = xhtmlToText(decoded) || decoded.trim();
-    return text;
+    const extracted = extractChapter(decoded);
+    // 解码体仍含标签时说明是未解析的 XHTML，不再把原始源码当作正文带回。
+    const isMarkup = /<[a-z][^>]*>/i.test(decoded);
+    const text = extracted.text || (isMarkup ? '' : decoded.trim());
+    return { text: text, images: extracted.images };
 }
 
 /**
@@ -796,12 +825,14 @@ async function exportBookEpub() {
         author: info.author || ''
     };
     const out = [];
+    let coverImage = '';
     for (let i = 0; i < chapters.length; i++) {
         const ch = chapters[i];
         updateState('正在抓取章节 ' + (i + 1) + '/' + chapters.length + '：' + ch.title);
-        let text = '';
-        try { text = await fetchChapterContent(book, ch); } catch (e) { text = ''; }
-        out.push({ title: ch.title, text: text });
+        let res = { text: '', images: [] };
+        try { res = await fetchChapterContent(book, ch); } catch (e) { res = { text: '', images: [] }; }
+        out.push({ title: ch.title, text: res.text });
+        if (!coverImage && res.images && res.images[0]) coverImage = res.images[0];
         // 让出事件循环，避免长时阻塞页面
         await new Promise(function (r) { setTimeout(r, 30); });
     }
@@ -810,7 +841,7 @@ async function exportBookEpub() {
         window.sendEpubBook(JSON.stringify({
             title: book.title,
             author: book.author,
-            cover: info.cover || '',
+            cover: coverImage || info.cover || '',
             chapters: out
         }));
     }
