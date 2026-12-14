@@ -58,6 +58,27 @@ cargo build --release
 
 `resources` 目录在编译期通过 `include_dir` 内嵌进二进制，**发布产物仅需单个 `wxreader.exe`**，无需附带外部资源目录；拷贝到任意位置均可独立运行。
 
+### 打包发布
+
+Windows 打包脚本封装了 release 构建、产物复制、内嵌资源自检与 SHA256 校验和生成：
+
+```powershell
+# 标准打包：输出 dist\WxReader-<版本>-windows-x64.exe 及同名 .sha256
+pwsh -File scripts/package-windows.ps1
+
+# 跳过 cargo 构建，直接打包已有 release 产物
+pwsh -File scripts/package-windows.ps1 -SkipBuild
+
+# 打包后用 UPX 压缩（体积更小，部分杀软可能误报）
+pwsh -File scripts/package-windows.ps1 -Upx
+
+# 覆盖版本号（默认取 Cargo.toml 的 version）
+pwsh -File scripts/package-windows.ps1 -Version 0.1.0
+```
+
+脚本会在打包前校验关键资源（注入脚本、应用图标、默认示例脚本、关于页）已编入 exe，
+并在 `dist\` 下生成同名 `.sha256` 校验和供下载后核对。`dist\` 已加入 `.gitignore`。
+
 Windows 为主目标平台，代码结构预留跨平台能力；非 Windows 下提示音等平台专属能力留有预留。
 
 ## 配置文件
