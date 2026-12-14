@@ -1,8 +1,8 @@
-//! CDP（Chrome DevTools Protocol）接入：经 WebView2 调试端口向阅读页发起真实鼠标点击，
-//! 触发目录跳转，实现自动翻章。
+//! CDP（Chrome DevTools Protocol）接入：负责打开 WebView2 远程调试端口，
+//! 供开发调试与按需接入浏览器输入管线。
 //!
-//! 页面只接受浏览器真实输入管线派发的事件，JS 合成的 `KeyboardEvent` / `MouseEvent`
-//! 不被处理；方向键在当前网页版也不再承担翻章，因此这里走 CDP 的目录定位 + 真实点击路线。
+//! 自动翻章当前由注入脚本内的 `nextChapter()` 完成（页面自身键盘/按钮逻辑），
+//! 下方基于目录定位与真实鼠标点击的 CDP 翻章链路为备用实现，当前未被主流程调用。
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -85,14 +85,25 @@ const CATALOG_STATE_JS: &str = r#"(function(){
   return { open: open, btnX: br ? Math.round(br.x + br.width / 2) : 0, btnY: br ? Math.round(br.y + br.height / 2) : 0 };
 })()"#;
 
-/// 定位当前 level_2（卷/章）之后的下一个 level_2，滚入视口并返回其中心坐标。
+/// 定位阅读页底部「下一章」按钮，返回视口中心；不存在或不可见时返回末章标记。
+const FOOTER_BTN_JS: &str = r#"(function(){
+  var b = document.querySelector('.readerFooter_button');
+  var ending = !!document.querySelector('.readerFooter_ending');
+  if (!b) return { found:false, ending: ending };
+  var r = b.getBoundingClientRect();
+  var cs = getComputedStyle(b);
+  var visible = r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none';
+  if (!visible) return { found:false, ending: ending };
+  return { found:true, x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+})()"#;
+
+/// 定位当前选中条目之后的下一个目录条目（任意 level），滚入视口并返回中心坐标。
 const LOCATE_NEXT_JS: &str = r#"(function(){
   var its = Array.prototype.slice.call(document.querySelectorAll('.readerCatalog_list_item'));
   function lv(li) { var m = li.querySelector('[class*=level]'); return m ? (m.className.match(/level_\d/)||[''])[0] : ''; }
   var sel = its.findIndex(function(li) { return /selected/.test(li.className); });
-  var cur = sel; while (cur >= 0 && lv(its[cur]) !== 'level_2') cur--;
   var nxt = -1;
-  for (var i = cur + 1; i < its.length; i++) { if (lv(its[i]) === 'level_2') { nxt = i; break; } }
+  for (var i = sel + 1; i < its.length; i++) { if (lv(its[i])) { nxt = i; break; } }
   var t = its[nxt];
   if (!t) return { end: true };
   t.scrollIntoView({ block: 'center' });
@@ -115,10 +126,20 @@ fn next_chapter_inner() -> Result<bool, String> {
     let ws_url = reader_ws_url_inner()?;
     let mut stream = connect_ws(&ws_url).map_err(|e| e.to_string())?;
 
-    // 目录未展开时，先用真实鼠标点击目录开关按钮打开面板。
+    // 优先：点击阅读页底部「下一章」按钮（与原型 nextChapter 判断一致），不依赖目录是否展开。
+    let footer = eval_value(&mut stream, FOOTER_BTN_JS)?;
+    let found = footer.get("found").and_then(|v| v.as_bool()).unwrap_or(false);
+    if found {
+        let x = footer.get("x").and_then(|v| v.as_f64()).ok_or("missing x")?;
+        let y = footer.get("y").and_then(|v| v.as_f64()).ok_or("missing y")?;
+        mouse_click(&mut stream, x, y)?;
+        log_err(&format!("clicked footer button {x},{y}"));
+        return Ok(true);
+    }
+
+    // 回退：目录面板定位下一章；目录未展开时先用真实鼠标点击目录开关。
     let state = eval_value(&mut stream, CATALOG_STATE_JS)?;
     let open = state.get("open").and_then(|v| v.as_bool()).unwrap_or(false);
-    log_err(&format!("catalog state: {state}"));
     if !open {
         let bx = state
             .get("btnX")

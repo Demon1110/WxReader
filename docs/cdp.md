@@ -6,14 +6,13 @@
 
 ## 1. 背景与定位
 
-微信读书网页版的正文与交互运行在 Canvas / 受控 DOM 中，页面**只接受浏览器真实输入管线**
-派发的事件；通过页面内 JS 合成的 `KeyboardEvent` / `MouseEvent` 不会被处理，方向键在当前
-网页版也不再承担翻章。因此自动翻章走 CDP 路线：
+微信读书网页版的正文与交互运行在 Canvas / 受控 DOM 中。自动翻章当前由注入脚本内的
+`nextChapter()` 完成：宿主（Rust）在页面滚动到底后调用该函数，由页面自身的键盘监听 /
+底部「下一章」按钮逻辑完成跳转；末章判定在脚本内完成，并经 `reader_action=2` 上报收尾。
 
-1. 通过 WebView2 远程调试端口枚举目标页面；
-2. 定位阅读页的目录面板，必要时用真实鼠标点击展开；
-3. 在目录中定位下一章条目并滚动到视口；
-4. 通过 `Input.dispatchMouseEvent` 派发真实鼠标按下/抬起，触发目录跳转。
+CDP（Chrome DevTools Protocol）通道用于打开 WebView2 远程调试端口，供开发调试与按需接入
+浏览器输入管线；基于目录定位 + 真实鼠标点击的 CDP 翻章链路作为备用实现保留在 `cdp.rs`，
+当前未被主流程调用。
 
 > 适用平台：仅 Windows（WebView2）。非 Windows 下相关入口预留，不打开调试端口。
 
@@ -161,45 +160,30 @@ Sec-WebSocket-Version: 13
 
 ## 8. 业务能力：自动翻章
 
-### 8.1 流程
+### 8.1 主流程（页面注入脚本）
 
-`send_next_chapter_key() -> bool` 是对外入口，内部步骤：
+1. **到底上报**：页面滚动到底时，注入脚本的 `watchScroll` / `doScroll` 经 `isScrollToEnd()`
+   判定到底，调用 `sendAction(Action.ScrollToEnd)` 上报 Rust。
+2. **宿主守卫**：Rust `on_scroll_to_end` 校验处于阅读页、页面已就绪、且不在翻章 / 连读等待中，
+   随后进入 `next_chapter()`。
+3. **调用页面翻章函数**：`next_chapter()` 经 WebView 执行 `nextChapter();`，把翻章交回页面自身逻辑。
+4. **页面内判定**（`inject.js` 的 `nextChapter()`）：
+   - 若底部「下一章」按钮 `.readerFooter_button` 存在，派发右方向键（keyCode 39）触发翻章；
+   - 若按钮不存在，检测 `.readerFooter_ending` 判定全书完，上报 `Action.ReadingFinished` 收尾。
+5. **解锁兜底**：翻章后应用层等待 `timing.chapter_wait_secs`，再解除翻章锁定；TTS 连读场景
+   由 `pending_next` 保留锁定，待新章正文就绪后续读。
 
-1. **发现阅读页**：经 `/json/list` 定位阅读页 WebSocket 地址并握手。
-2. **探测目录状态**：执行 `CATALOG_STATE_JS`，判断目录面板是否展开，并取目录开关按钮中心坐标。
-3. **展开目录（按需）**：若面板未展开，对开关按钮做一次真实点击，等待 `catalog_open_wait_ms`。
-4. **定位下一章**：执行 `LOCATE_NEXT_JS`，在目录条目里找到当前章节之后的下一个 `level_2`
-   条目，`scrollIntoView` 滚入视口，返回其中心坐标与标题摘要。
-5. **点击跳转**：对目标条目中心坐标派发真实鼠标点击。
-6. **返回语义**：已是末章返回 `false`；点击成功返回 `true`；任何异常记录日志并返回 `false`。
+### 8.2 备用 CDP 目录点击链路（当前未启用）
 
-### 8.2 内嵌探测脚本
-
-#### `CATALOG_STATE_JS`（目录面板状态）
-
-- 选择器：`.readerCatalog_list`（面板列表）、`.readerControls_item.catalog`（目录开关按钮）。
-- 返回结构：
-
-```json
-{ "open": bool, "btnX": number, "btnY": number }
-```
-
-#### `LOCATE_NEXT_JS`（定位下一章）
-
-- 选择器：`.readerCatalog_list_item`（目录条目）；条目内按 `[class*=level]` 匹配 `level_\d` 层级。
-- 选中当前带 `selected` 的条目，向上回溯到所属 `level_2`，再向后找下一个 `level_2`。
-- 返回结构：
-
-```json
-{ "end": false, "x": number, "y": number, "txt": "标题摘要(≤16字)" }
-```
-
-已是末章时返回 `{ "end": true }`。坐标为条目视口矩形中心；`x/y` 为 0 视为异常，拒绝点击。
+`cdp.rs` 内保留了一套基于 CDP 的目录定位 + 真实鼠标点击翻章实现：枚举阅读页 WebSocket、
+探测目录面板状态、定位下一条目录条目并派发 `Input.dispatchMouseEvent`。该链路当前未被主流程
+调用，作为页面 JS 翻章不可用时的备用方案。其节奏参数 `cdp.catalog_open_wait_ms`、
+`cdp.click_interval_ms` 仅服务于这条备用链路。
 
 ### 8.3 翻章时序约束
 
-- 目录展开等待、点击间隔由 `cdp.catalog_open_wait_ms`、`cdp.click_interval_ms` 控制。
-- 翻章后由应用层等待 `timing.chapter_wait_secs` 兜底解除翻章锁定，CDP 侧不等待页面加载完成。
+- 翻章后由应用层等待 `timing.chapter_wait_secs` 兜底解除翻章锁定，不等待页面加载完成。
+- 翻章进行中（`flipping=true`）忽略重复的到底事件，避免并发连跳。
 
 ## 9. Rust 公开 API 一览
 
@@ -209,7 +193,7 @@ Sec-WebSocket-Version: 13
 | --- | --- | --- |
 | `init` | `fn init(cfg: CdpConfig)` | 注入全局 CDP 配置，须在创建 WebView2 前调用一次 |
 | `enable_debug_port` | `fn enable_debug_port()` | 写入 WebView2 远程调试端口环境变量（仅 Windows） |
-| `send_next_chapter_key` | `fn send_next_chapter_key() -> bool` | 翻到下一章；失败或末章返回 `false` |
+| `send_next_chapter_key` | `fn send_next_chapter_key() -> bool` | 备用 CDP 目录点击翻章；当前主流程未调用，失败或末章返回 `false` |
 
 其余握手、帧编解码、命令收发、鼠标注入均为模块私有实现。
 

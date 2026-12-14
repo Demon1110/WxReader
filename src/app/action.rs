@@ -139,14 +139,15 @@ impl App {
         self.next_chapter();
     }
 
-    /// 通过 CDP 目录点击翻到下一章；JS 合成事件不被页面接受。
+    /// 翻到下一章：调用页面已注入的 `nextChapter()`，由页面自身逻辑翻章；
+    /// 末章判定在 JS 内完成，并经 `ReadingFinished` 上报收尾。
     pub(crate) fn next_chapter(&mut self) {
         self.listening = false;
         self.flipping = true;
+        self.reader.eval("nextChapter();");
         let proxy = self.proxy.clone();
         let wait_secs = self.settings.timing.chapter_wait_secs;
         std::thread::spawn(move || {
-            crate::platform::cdp::send_next_chapter_key();
             std::thread::sleep(Duration::from_secs(wait_secs));
             let _ = proxy.send_event(AppEvent::FlipDone);
         });
