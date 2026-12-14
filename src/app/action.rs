@@ -98,6 +98,7 @@ impl App {
                 self.open_dialog("settings", Some(payload));
             }
             ActionKind::DevTools => self.reader.open_devtools(),
+            ActionKind::Download => self.download_chapter(),
             ActionKind::Quit => self.quit(),
         }
     }
@@ -256,6 +257,43 @@ impl App {
         if let Some(path) = dialog.save_file() {
             let _ = std::fs::write(path, content);
         }
+    }
+
+    /// 下载当前章节正文到本地；首页仅在状态栏提示，不触发抓取。
+    pub(crate) fn download_chapter(&mut self) {
+        if !self.reader.is_reading() {
+            self.status_text = text().tips_download_home.to_string();
+            self.refresh_shell();
+            return;
+        }
+        if !self.reader.is_ready() {
+            self.status_text = text().tips_download_empty.to_string();
+            self.refresh_shell();
+            return;
+        }
+        self.pending_download = true;
+        self.reader.eval("captureChapterText();");
+    }
+
+    /// 把页面回传的章节正文经保存对话框写入本地文件。
+    pub(crate) fn download_chapter_text(&mut self, content: &str) {
+        if content.trim().is_empty() {
+            self.status_text = text().tips_download_empty.to_string();
+            self.refresh_shell();
+            return;
+        }
+        let count = content.chars().filter(|c| !c.is_whitespace()).count();
+        let dialog = rfd::FileDialog::new()
+            .set_title(text().tips_download_done)
+            .set_file_name("章节正文.txt")
+            .add_filter("文本", &["txt"]);
+        if let Some(path) = dialog.save_file() {
+            let _ = std::fs::write(&path, content);
+            self.status_text = format!("{}（{} 字）", text().tips_download_done, count);
+        } else {
+            self.status_text = "已取消保存".to_string();
+        }
+        self.refresh_shell();
     }
 
     /// 保存抓取到的当前章正文到调试文件，并在状态栏提示字数（原型）。

@@ -78,6 +78,8 @@ struct App {
     pending_next: bool,
     /// 正在翻章过程中，忽略重复的到底事件，避免并发连跳。
     flipping: bool,
+    /// 等待页面回传当前章节正文，供下载保存使用。
+    pending_download: bool,
     /// 第三方用户脚本注册表（油猴兼容运行时）。
     scripts: ScriptRegistry,
     /// 第三方脚本键值存储。
@@ -216,6 +218,7 @@ pub fn run(settings: AppConfig) {
         listening: false,
         pending_next: false,
         flipping: false,
+        pending_download: false,
         scripts,
         store,
         menu_commands: HashMap::new(),
@@ -365,7 +368,14 @@ impl App {
                 });
             }
             IpcMessage::CloseDialog => self.close_dialog(),
-            IpcMessage::ChapterText { text } => self.save_captured_text(&text),
+            IpcMessage::ChapterText { text } => {
+                if self.pending_download {
+                    self.pending_download = false;
+                    self.download_chapter_text(&text);
+                } else {
+                    self.save_captured_text(&text);
+                }
+            }
             IpcMessage::TtsFinished => self.on_tts_finished(),
             IpcMessage::Settings(p) => self.apply_settings(p),
             IpcMessage::GmStore { script, op, key, value } => match op.as_str() {

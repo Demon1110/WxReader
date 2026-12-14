@@ -70,6 +70,13 @@ fn buttons() -> Vec<ToolButton> {
             checkable: false,
         },
         ToolButton {
+            action: "download",
+            icon: "download",
+            label: t.toolbar_download,
+            tooltip: t.tooltip_download,
+            checkable: false,
+        },
+        ToolButton {
             action: "theme",
             icon: "sun",
             label: t.toolbar_theme,

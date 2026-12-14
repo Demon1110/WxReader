@@ -22,6 +22,7 @@ pub struct Text {
     pub toolbar_speed_dw: &'static str,
     pub toolbar_speed_up: &'static str,
     pub toolbar_timing: &'static str,
+    pub toolbar_download: &'static str,
     pub toolbar_quit: &'static str,
 
     pub tooltip_help: &'static str,
@@ -40,12 +41,16 @@ pub struct Text {
     pub tooltip_speed_up: &'static str,
     pub tooltip_speed_dw: &'static str,
     pub tooltip_timing: &'static str,
+    pub tooltip_download: &'static str,
 
     pub notice_sponsor: &'static str,
     pub debug_network_error: &'static str,
     pub tips_speed: &'static str,
     pub tips_export_note: &'static str,
     pub tips_reading_finished: &'static str,
+    pub tips_download_home: &'static str,
+    pub tips_download_empty: &'static str,
+    pub tips_download_done: &'static str,
 
     pub options_speed: &'static str,
     pub options_tooltip_speed: &'static str,
@@ -87,6 +92,7 @@ pub fn text() -> Text {
         toolbar_speed_dw: "减速",
         toolbar_speed_up: "加速",
         toolbar_timing: "定时",
+        toolbar_download: "下载",
         toolbar_quit: "退出",
 
         tooltip_help: "查看帮助    F1",
@@ -105,12 +111,16 @@ pub fn text() -> Text {
         tooltip_speed_up: "加速    +",
         tooltip_speed_dw: "减速    -",
         tooltip_timing: "每天定时阅读",
+        tooltip_download: "下载当前章节正文到本地",
 
         notice_sponsor: "❤开发不易，请支持一下作者❤",
         debug_network_error: "网络似乎有点问题呢~\n错误代码: {0}\n错误信息: {1}",
         tips_speed: "阅读速度:{}",
         tips_export_note: "保存笔记",
         tips_reading_finished: "全书已读完",
+        tips_download_home: "当前在首页，暂无可下载的章节",
+        tips_download_empty: "章节正文尚未就绪，请稍后再试",
+        tips_download_done: "正文已保存到本地",
 
         options_speed: "滚动速度",
         options_tooltip_speed: "直接修改阅读速度 (1-100)",

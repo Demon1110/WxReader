@@ -28,12 +28,13 @@ pub enum ActionKind {
     SpeedUp,
     Timing,
     DevTools,
+    Download,
     Quit,
 }
 
 impl ActionKind {
     /// 全部可触发动作（与 `dispatch` 分支一一对应）。
-    pub const ALL: [ActionKind; 17] = [
+    pub const ALL: [ActionKind; 18] = [
         ActionKind::Help,
         ActionKind::About,
         ActionKind::Sponsor,
@@ -50,6 +51,7 @@ impl ActionKind {
         ActionKind::SpeedUp,
         ActionKind::Timing,
         ActionKind::DevTools,
+        ActionKind::Download,
         ActionKind::Quit,
     ];
 
@@ -72,6 +74,7 @@ impl ActionKind {
             ActionKind::SpeedUp => "speed_up",
             ActionKind::Timing => "timing",
             ActionKind::DevTools => "devtools",
+            ActionKind::Download => "download",
             ActionKind::Quit => "quit",
         }
     }
@@ -95,6 +98,7 @@ impl ActionKind {
             ActionKind::SpeedUp => "提高滚动速度",
             ActionKind::Timing => "打开定时设置弹窗",
             ActionKind::DevTools => "打开 DevTools 调试面板",
+            ActionKind::Download => "下载当前章节正文到本地",
             ActionKind::Quit => "退出应用",
         }
     }
