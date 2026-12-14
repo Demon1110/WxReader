@@ -24,7 +24,7 @@ CDP（Chrome DevTools Protocol）通道用于打开 WebView2 远程调试端口�
 | `core/settings.rs` | CDP 连接配置（host/端口/超时/等待时长），来自全局 YAML |
 | `core/bridge.rs` | WebView ↔ Rust 的 IPC 消息枚举、动作枚举、快捷键映射 |
 | `web/reader.rs` | 内容 WebView 封装，向页面注入垫片与 `inject.js`，暴露 JS 调用方法 |
-| `resources/js/inject.js` | 页面内脚本：滚动、选区、笔记导出、章节文本抓取、TTS 听读与状态上报 |
+| `resources/js/inject.js` | 页面内脚本：滚动、选区、笔记导出、章节文本抓取、全书 EPUB 目录/正文编排、TTS 听读与状态上报 |
 
 ## 3. 调试端口启用
 
@@ -226,12 +226,14 @@ Sec-WebSocket-Version: 13
 | `test_api` | `url: string` | 测试读完通知接口连通性 |
 | `close_dialog` | — | 关闭当前模态弹窗 |
 | `chapter_text` | `text: string` | 回传抓取到的当前章正文 |
+| `epub_book` | `json: string` | 全书导出载荷（书名/作者/封面/章节数组，JSON 字符串），宿主组包 EPUB 落盘 |
 | `tts_finished` | — | 本章朗读结束，触发连读翻章 |
 
 #### `ActionKind` 枚举
 
 `Help`、`About`、`Sponsor`、`Home`、`Refresh`、`Pinned`、`Export`、`Theme`、
-`Auto`、`Listen`、`Fullscreen`、`Options`、`SpeedDown`、`SpeedUp`、`Timing`、`Quit`。
+`Auto`、`Listen`、`Fullscreen`、`Options`、`SpeedDown`、`SpeedUp`、`Timing`、
+`DevTools`、`Download`、`Quit`。
 
 ### 10.2 Rust → 前端（JS 调用）
 
