@@ -207,7 +207,7 @@ Sec-WebSocket-Version: 13
 | `cmd` | 字段 | 用途 |
 | --- | --- | --- |
 | `action` | `action: ActionKind` | 工具栏/快捷键动作分发 |
-| `shortcut` | `key: u32` | 上报 Windows 虚拟键码，由 Rust 映射为动作 |
+| `shortcut` | `key: u32`，`shift: bool` | 上报 Windows 虚拟键码与 Shift 修饰键，由 Rust 映射为动作 |
 | `state` | `text: string` | 阅读状态提示文本 |
 | `note` | `filename: string`，`content: string` | 导出笔记内容，触发本地 Markdown 保存 |
 | `reader_action` | `action: i32` | 阅读器内部动作：`1` 已到底翻章，`2` 全书读完 |

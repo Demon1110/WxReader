@@ -97,6 +97,7 @@ impl App {
                 let payload = self.build_settings_payload();
                 self.open_dialog("settings", Some(payload));
             }
+            ActionKind::DevTools => self.reader.open_devtools(),
             ActionKind::Quit => self.quit(),
         }
     }

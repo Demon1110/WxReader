@@ -30,7 +30,7 @@ fn bridge_shim() -> String {
   // 上报窗口级快捷键（F1-F12、=、-、Alt+Q 等），由 Rust 侧映射为动作。
   document.addEventListener("keydown", function (e) {
     var key = e.keyCode || e.which || 0;
-    send({ cmd: "shortcut", key: key });
+    send({ cmd: "shortcut", key: key, shift: e.shiftKey });
   });
 })();
 "#
@@ -87,6 +87,11 @@ impl ReaderView {
     /// 执行 JS。
     pub fn eval(&self, js: &str) {
         let _ = self.webview.evaluate_script(js);
+    }
+
+    /// 打开 WebView DevTools 调试面板。
+    pub fn open_devtools(&self) {
+        self.webview.open_devtools();
     }
 
     /// 回到首页。

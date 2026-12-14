@@ -312,8 +312,8 @@ impl App {
     fn handle_ipc(&mut self, msg: IpcMessage) {
         match msg {
             IpcMessage::Action { action } => self.dispatch(action),
-            IpcMessage::Shortcut { key } => {
-                if let Some(action) = bridge::shortcut_action(key) {
+            IpcMessage::Shortcut { key, shift } => {
+                if let Some(action) = bridge::shortcut_action(key, shift) {
                     self.dispatch(action);
                 }
             }

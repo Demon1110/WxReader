@@ -27,12 +27,13 @@ pub enum ActionKind {
     SpeedDown,
     SpeedUp,
     Timing,
+    DevTools,
     Quit,
 }
 
 impl ActionKind {
     /// 全部可触发动作（与 `dispatch` 分支一一对应）。
-    pub const ALL: [ActionKind; 16] = [
+    pub const ALL: [ActionKind; 17] = [
         ActionKind::Help,
         ActionKind::About,
         ActionKind::Sponsor,
@@ -48,6 +49,7 @@ impl ActionKind {
         ActionKind::SpeedDown,
         ActionKind::SpeedUp,
         ActionKind::Timing,
+        ActionKind::DevTools,
         ActionKind::Quit,
     ];
 
@@ -69,6 +71,7 @@ impl ActionKind {
             ActionKind::SpeedDown => "speed_down",
             ActionKind::SpeedUp => "speed_up",
             ActionKind::Timing => "timing",
+            ActionKind::DevTools => "devtools",
             ActionKind::Quit => "quit",
         }
     }
@@ -91,6 +94,7 @@ impl ActionKind {
             ActionKind::SpeedDown => "降低滚动速度",
             ActionKind::SpeedUp => "提高滚动速度",
             ActionKind::Timing => "打开定时设置弹窗",
+            ActionKind::DevTools => "打开 DevTools 调试面板",
             ActionKind::Quit => "退出应用",
         }
     }
@@ -169,8 +173,12 @@ pub struct SettingsPayload {
 pub enum IpcMessage {
     /// 工具栏按钮点击。
     Action { action: ActionKind },
-    /// 内容页捕获到的快捷键（Windows 虚拟键码）。
-    Shortcut { key: u32 },
+    /// 内容页捕获到的快捷键（Windows 虚拟键码 + Shift 修饰键）。
+    Shortcut {
+        key: u32,
+        #[serde(default)]
+        shift: bool,
+    },
     /// 阅读状态提示（原 `updateState`）。
     State { text: String },
     /// 导出笔记内容（原 `savedNotes`）。
@@ -299,9 +307,10 @@ pub fn parse(raw: &str) -> Option<IpcMessage> {
 /// | 121 (F10) | 自动阅读 |
 /// | 122 (F11) | 全屏 |
 /// | 123 (F12) | 选项 |
+/// | 123 + Shift (Shift+F12) | DevTools |
 /// | 187 (=) | 加速 |
 /// | 189 (-) | 减速 |
-pub fn shortcut_action(key: u32) -> Option<ActionKind> {
+pub fn shortcut_action(key: u32, shift: bool) -> Option<ActionKind> {
     match key {
         81 => Some(ActionKind::Quit),
         112 => Some(ActionKind::Help),
@@ -314,6 +323,7 @@ pub fn shortcut_action(key: u32) -> Option<ActionKind> {
         120 => Some(ActionKind::Theme),
         121 => Some(ActionKind::Auto),
         122 => Some(ActionKind::Fullscreen),
+        123 if shift => Some(ActionKind::DevTools),
         123 => Some(ActionKind::Options),
         187 => Some(ActionKind::SpeedUp),
         189 => Some(ActionKind::SpeedDown),
